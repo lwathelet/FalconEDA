@@ -11,24 +11,38 @@ public static partial class CommandExecutor
     private static readonly Dictionary<string, Func<Editor, Command, string>> Handlers = new()
     {
         ["ADD"] = Add,
+        ["ARC"] = ArcCommand,
+        ["ATTRIBUTE"] = AttributeCommand,
         ["CHANGE"] = ChangeCommand,
+        ["CIRCLE"] = CircleCommand,
         ["COPY"] = Copy,
         ["CUT"] = Cut,
         ["DELETE"] = Delete,
+        ["DESCRIPTION"] = DescriptionCommand,
+        ["DISPLAY"] = Display,
         ["EDIT"] = Edit,
         ["GRID"] = Grid,
         ["GROUP"] = Group,
+        ["INVOKE"] = InvokeCommand,
         ["JUNCTION"] = JunctionCommand,
         ["LABEL"] = LabelCommand,
         ["MIRROR"] = Mirror,
         ["MOVE"] = Move,
         ["NAME"] = Name,
         ["NET"] = Net,
+        ["PAINT"] = PaintCommand,
         ["PASTE"] = Paste,
+        ["POLYGON"] = PolygonCommand,
+        ["RECT"] = RectCommand,
         ["REDO"] = Redo,
+        ["REMOVE"] = Remove,
+        ["REPOSITION"] = RepositionCommand,
         ["ROTATE"] = Rotate,
+        ["SET"] = Set,
         ["SHOW"] = Show,
         ["SMASH"] = Smash,
+        ["SPLIT"] = SplitCommand,
+        ["TEXT"] = TextCommand,
         ["UNDO"] = Undo,
         ["VALUE"] = Value,
         ["WINDOW"] = Window,
@@ -110,13 +124,19 @@ public static partial class CommandExecutor
             }
         }
 
-        void Commit(IReadOnlyList<Point> p)
+        // Coordinates typed on the command line are joined straight, as given.
+        void CommitPoints(IReadOnlyList<Point> p)
         {
             editor.Checkpoint();
             editor.Sheet.AddNet(p, name: name);
         }
+        void Commit(IReadOnlyList<Wire> wires)
+        {
+            editor.Checkpoint();
+            editor.Sheet.AddNet(wires, name, editor.NetClass);
+        }
         var tool = new PolylineTool(editor, "NET", Sheet.NetLayer, Sheet.DefaultNetWidth, Commit, endOnNet: true);
-        return Polyline(editor, points, Commit, tool);
+        return Polyline(editor, points, CommitPoints, tool);
     }
 
     private static string Wire(Editor editor, Command command)
@@ -135,13 +155,18 @@ public static partial class CommandExecutor
 
         // Nets and Busses are reserved for NET and BUS, so a plain wire goes to Symbols instead.
         var layer = editor.ActiveLayer is Sheet.NetLayer or Sheet.BusLayer ? Sheet.SymbolLayer : editor.ActiveLayer;
-        void Commit(IReadOnlyList<Point> p)
+        void CommitPoints(IReadOnlyList<Point> p)
         {
             editor.Checkpoint();
             editor.Sheet.AddWire(p, width, layer);
         }
+        void Commit(IReadOnlyList<Wire> wires)
+        {
+            editor.Checkpoint();
+            editor.Sheet.AddWire(wires);
+        }
         var tool = new PolylineTool(editor, $"WIRE on layer {layer}", layer, width, Commit, endOnNet: false);
-        return Polyline(editor, points, Commit, tool);
+        return Polyline(editor, points, CommitPoints, tool);
     }
 
     private static string Delete(Editor editor, Command command)
@@ -169,16 +194,40 @@ public static partial class CommandExecutor
         return $"Deleted {deleted} object(s)";
     }
 
-    // EDIT .s2 switches to sheet 2, as in Eagle.
+    // EDIT .s2 switches to sheet 2, as in Eagle; .s+ and .s- go to the next and previous sheet,
+    // and the number after the last sheet adds a new one.
     private static string Edit(Editor editor, Command command)
+    {
+        var count = editor.Schematic.Sheets.Count;
+        var number = command.Arguments is [WordArgument { Value: var target }] && target.StartsWith(".s", StringComparison.OrdinalIgnoreCase)
+            ? target[2..] switch
+            {
+                "+" => Math.Min(editor.SheetIndex + 2, count),
+                "-" => Math.Max(editor.SheetIndex, 1),
+                var n when int.TryParse(n, out var i) => i,
+                _ => 0,
+            }
+            : 0;
+        if (number < 1)
+            throw new CommandException("EDIT: use EDIT .s2 to go to sheet 2, EDIT .s+ or .s-. Opening files is in the File menu.");
+
+        if (number == count + 1)
+            editor.AddSheet();
+        else
+            editor.ShowSheet(number - 1);
+        return $"Sheet {number}/{editor.Schematic.Sheets.Count}";
+    }
+
+    // REMOVE .s2 removes sheet 2 with everything on it, as in Eagle.
+    private static string Remove(Editor editor, Command command)
     {
         if (command.Arguments is not [WordArgument { Value: var target }]
             || !target.StartsWith(".s", StringComparison.OrdinalIgnoreCase)
             || !int.TryParse(target[2..], out var number))
-            throw new CommandException("EDIT: use EDIT .s2 to go to sheet 2. Opening files is in the File menu.");
+            throw new CommandException("REMOVE: use REMOVE .s2 to remove sheet 2.");
 
-        editor.ShowSheet(number - 1);
-        return $"Sheet {number}/{editor.Schematic.Sheets.Count}";
+        editor.RemoveSheet(number - 1);
+        return $"Removed sheet {number}; {editor.Schematic.Sheets.Count} sheet(s) left";
     }
 
     // WRITE saves; WRITE name (or WRITE @name) saves under another name, as in Eagle.

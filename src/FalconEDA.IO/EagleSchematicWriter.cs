@@ -33,6 +33,7 @@ public static class EagleSchematicWriter
         var schematicElement = document.Root!.Element("drawing")!.Element("schematic")!;
         var sheets = GetOrAdd(schematicElement, "sheets", "description", "libraries", "attributes", "variantdefs", "classes", "modules", "parts");
         var sheetElements = sheets.Elements("sheet").ToList();
+        WriteDescription(schematicElement, schematic.Description);
 
         // Parts and libraries belong to the whole schematic; they can only have changed together with a sheet.
         if (schematic.PartsModified || schematic.Sheets.Any(s => s.Modified))
@@ -41,20 +42,23 @@ public static class EagleSchematicWriter
             WritePartsAndLibraries(schematic, schematicElement);
         }
 
+        // Each sheet keeps its own element; a new sheet gets a new one, a removed sheet's element goes.
+        // Only when sheets were added or removed is the list of elements changed.
+        var elements = schematic.Sheets.Select(s => s.Source is XElement e && sheetElements.Contains(e) ? e : null).ToList();
+        var newSheets = elements.Select((e, i) => e is null ? i : -1).Where(i => i >= 0).ToHashSet();
+        var ordered = elements.Select(e => e ?? new XElement("sheet")).ToList();
+        if (!sheetElements.SequenceEqual(ordered))
+        {
+            sheets.Elements("sheet").Remove();
+            sheets.Add(ordered);
+        }
+
         for (var i = 0; i < schematic.Sheets.Count; i++)
         {
             var sheet = schematic.Sheets[i];
-            if (i >= sheetElements.Count)
-            {
-                var added = new XElement("sheet");
-                sheets.Add(added);
-                sheetElements.Add(added);
-            }
-            else if (!sheet.Modified)
-            {
-                continue;
-            }
-            WriteSheet(schematic, sheet, sheetElements[i]);
+            sheet.Source = ordered[i];
+            if (sheet.Modified || newSheets.Contains(i))
+                WriteSheet(schematic, sheet, ordered[i]);
         }
 
         EagleXml.Save(document, stream);
@@ -64,15 +68,35 @@ public static class EagleSchematicWriter
     /// Writes a changed sheet. Whatever did not change (each net, the plain wires, each part) keeps the exact XML
     /// it was read from, so the file only differs from the original where something was edited.
     /// </summary>
+    // The description is the first child in Eagle's DTD. It is only touched when it changed.
+    private static void WriteDescription(XElement parent, string description)
+    {
+        var element = parent.Element("description");
+        if (((string?)element ?? "") == description)
+            return;
+        if (description.Length == 0)
+            element!.Remove();
+        else if (element is null)
+            parent.AddFirst(new XElement("description", description));
+        else
+            element.Value = description;
+    }
+
     private static void WriteSheet(Schematic schematic, Sheet sheet, XElement element)
     {
         // The sheet's children must stay in DTD order: description, plain, moduleinsts, instances, busses, nets.
+        WriteDescription(element, sheet.Description);
         var plain = GetOrAdd(element, "plain", "description");
         if (!SameWires(plain.Elements("wire").Select(EagleSchematicReader.ReadWire), sheet.Wires))
         {
             plain.Elements("wire").Remove();
             plain.AddFirst(sheet.Wires.Select(WireElement));
         }
+        var shapes = sheet.Plain;
+        WritePlain(plain, "polygon", shapes.Polygons, p => p.Source, (p, e) => p.Source = e, PolygonElement, (e, p) => SetNumber(e, "width", p.Width));
+        WritePlain(plain, "text", shapes.Texts, t => t.Source, (t, e) => t.Source = e, TextElement, (e, t) => SetNumber(e, "size", t.Size));
+        WritePlain(plain, "circle", shapes.Circles, c => c.Source, (c, e) => c.Source = e, CircleElement, (e, c) => SetNumber(e, "width", c.Width));
+        WritePlain(plain, "rectangle", shapes.Rectangles, r => r.Source, (r, e) => r.Source = e, RectangleElement, (_, _) => { });
 
         var instances = GetOrAdd(element, "instances", "description", "plain", "moduleinsts");
         var newInstances = sheet.Instances.Select(InstanceElement).ToList();
@@ -228,10 +252,13 @@ public static class EagleSchematicWriter
             SetNumber(e, "y2", wire.To.Y);
             if (e.Attribute("curve") is not null || wire.Curve != 0)
                 SetNumber(e, "curve", wire.Curve);
+            SetNumber(e, "width", wire.Width);
+            SetIfChanged(e, "style", wire.Style == "continuous" ? null : wire.Style);
         }
         foreach (var label in knownLabels)
         {
             var e = (XElement)label.Source!;
+            SetNumber(e, "size", label.Size);
             SetNumber(e, "x", label.Position.X);
             SetNumber(e, "y", label.Position.Y);
             if (Rotation.Parse((string?)e.Attribute("rot")) != label.Rotation)
@@ -297,6 +324,9 @@ public static class EagleSchematicWriter
 
     private static string LabelKey(Label l) => $"{Key(l.Position)};{Number(l.Size)};{l.Layer};{l.Rotation};{l.Align};{l.Xref}";
 
+    // As Eagle writes it: in a schematic the board layers (below 88) are not active.
+    private static string Active(Layer layer) => layer.Number >= 88 ? "yes" : "no";
+
     /// <summary>Adds the layers that symbols added from library files use and the file does not define yet.</summary>
     private static void WriteMissingLayers(Schematic schematic, XElement drawing)
     {
@@ -306,8 +336,8 @@ public static class EagleSchematicWriter
         {
             var element = new XElement("layer",
                 new XAttribute("number", layer.Number), new XAttribute("name", layer.Name),
-                new XAttribute("color", layer.Color), new XAttribute("fill", 1),
-                new XAttribute("visible", layer.Visible ? "yes" : "no"), new XAttribute("active", "yes"));
+                new XAttribute("color", layer.Color), new XAttribute("fill", layer.Fill),
+                new XAttribute("visible", layer.Visible ? "yes" : "no"), new XAttribute("active", Active(layer)));
             var after = layers.Elements("layer").LastOrDefault(l => (int?)l.Attribute("number") < layer.Number);
             if (after is null)
                 layers.AddFirst(element);
@@ -609,6 +639,47 @@ public static class EagleSchematicWriter
         return element;
     }
 
+    /// <summary>
+    /// Writes one kind of plain drawing (circles, texts...): each keeps the element it was read from, changed only
+    /// where it was edited; deleted ones are removed and new ones added at the end, which Eagle's format allows.
+    /// </summary>
+    private static void WritePlain<T>(XElement plain, string name, List<T> items, Func<T, object?> source,
+        Action<T, XElement> setSource, Func<T, XElement> create, Action<XElement, T> update)
+    {
+        var elements = plain.Elements(name).ToList();
+        var kept = items.Select(source).OfType<XElement>().Where(elements.Contains).ToHashSet();
+        foreach (var removed in elements.Where(e => !kept.Contains(e)))
+            removed.Remove();
+        foreach (var item in items)
+        {
+            if (source(item) is XElement element && kept.Contains(element))
+            {
+                update(element, item);
+                continue;
+            }
+            var created = create(item);
+            plain.Add(created);
+            setSource(item, created);
+        }
+    }
+
+    private static XElement CircleElement(Circle c) => new("circle",
+        Coord("x", c.Center.X), Coord("y", c.Center.Y), Coord("radius", c.Radius), Coord("width", c.Width), new XAttribute("layer", c.Layer));
+
+    private static XElement RectangleElement(Rectangle r) => new("rectangle",
+        Coord("x1", r.Min.X), Coord("y1", r.Min.Y), Coord("x2", r.Max.X), Coord("y2", r.Max.Y), new XAttribute("layer", r.Layer),
+        r.Rotation == default ? null : new XAttribute("rot", r.Rotation.ToString()));
+
+    private static XElement PolygonElement(Polygon p) => new("polygon",
+        Coord("width", p.Width), new XAttribute("layer", p.Layer),
+        p.Vertices.Select(v => new XElement("vertex", Coord("x", v.X), Coord("y", v.Y))));
+
+    private static XElement TextElement(Text t) => new("text",
+        Coord("x", t.Position.X), Coord("y", t.Position.Y), Coord("size", t.Size), new XAttribute("layer", t.Layer),
+        t.Rotation == default ? null : new XAttribute("rot", t.Rotation.ToString()),
+        t.Align == Align.BottomLeft ? null : new XAttribute("align", AlignName(t.Align)),
+        t.Value);
+
     private static XElement WireElement(Wire w)
     {
         var element = new XElement("wire",
@@ -663,8 +734,8 @@ public static class EagleSchematicWriter
                     new XAttribute("altdistance", "0.01"), new XAttribute("altunitdist", "inch"), new XAttribute("altunit", "inch")),
                 new XElement("layers", schematic.Layers.Select(l => new XElement("layer",
                     new XAttribute("number", l.Number), new XAttribute("name", l.Name),
-                    new XAttribute("color", l.Color), new XAttribute("fill", 1),
-                    new XAttribute("visible", l.Visible ? "yes" : "no"), new XAttribute("active", "yes")))),
+                    new XAttribute("color", l.Color), new XAttribute("fill", l.Fill),
+                    new XAttribute("visible", l.Visible ? "yes" : "no"), new XAttribute("active", Active(l))))),
                 new XElement("schematic",
                     new XAttribute("xreflabel", "%F%N/%S.%C%R"), new XAttribute("xrefpart", "/%S.%C%R"),
                     new XElement("libraries"),

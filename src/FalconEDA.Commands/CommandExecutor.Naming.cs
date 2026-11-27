@@ -161,7 +161,7 @@ public static partial class CommandExecutor
         switch (command.Arguments)
         {
             case []:
-                return StartTool(editor, new ClickTool(editor, "JUNCTION: left-click a point on a net. Esc ends.", true, (p, _) => PlaceJunction(editor, p)));
+                return StartTool(editor, new JunctionTool(editor));
             case [CoordinateArgument at]:
                 if (!PlaceJunction(editor, ToMm(editor, at.Value)))
                     throw new CommandException("JUNCTION: there is no net at that point, or already a junction.");
@@ -171,7 +171,7 @@ public static partial class CommandExecutor
         }
     }
 
-    private static bool PlaceJunction(Editor editor, Point p)
+    internal static bool PlaceJunction(Editor editor, Point p)
     {
         if (!editor.Sheet.Nets.Any(n => n.Touches(p)))
             return false;
@@ -256,8 +256,8 @@ public static partial class CommandExecutor
                 foreach (var wire in net.Wires)
                     editor.Highlight.AddWhole(wire);
                 editor.Highlight.Labels.UnionWith(net.Labels);
-                var pinned = net.PinRefs.Select(p => p.Part).ToHashSet();
-                editor.Highlight.Instances.UnionWith(editor.Sheet.Instances.Where(i => pinned.Contains(i.Part)));
+                // Only the pins on the net, not the whole parts they belong to.
+                editor.Highlight.Pins.UnionWith(net.PinRefs);
 
                 // Where else the net goes: the same name on other sheets is the same signal.
                 var sheets = editor.Schematic.Sheets.Select((s, i) => (s, i)).Where(x => x.s.Nets.Any(n => n.Name == net.Name)).Select(x => x.i + 1);
@@ -298,6 +298,23 @@ public sealed class ClickTool(Editor editor, string prompt, bool snap, Action<Po
         editor.ClearHighlight();
         editor.SetTool(null);
     }
+}
+
+/// <summary>JUNCTION: the junction dot follows the mouse, snapped to the grid; a click on a net places it.</summary>
+public sealed class JunctionTool(Editor editor) : ITool
+{
+    private Point _cursor;
+
+    public string Prompt => "JUNCTION: left-click a point on a net. Esc ends.";
+    public bool SnapToGrid => true;
+    public IReadOnlyList<Wire> Preview => Array.Empty<Wire>();
+    public IReadOnlyList<Point> PreviewJunctions => [_cursor];
+
+    public void Click(Point p, double pickRadius, int clickCount) => CommandExecutor.PlaceJunction(editor, p);
+
+    public void Move(Point p) => _cursor = p;
+
+    public void Cancel() => editor.SetTool(null);
 }
 
 /// <summary>LABEL: the first click picks the net, then its label follows the mouse until the second click places it.</summary>

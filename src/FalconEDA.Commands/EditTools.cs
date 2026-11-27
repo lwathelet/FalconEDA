@@ -15,12 +15,16 @@ public sealed class MoveTool : ITool
     public MoveTool(Editor editor) => _editor = editor;
 
     /// <summary>Starts with <paramref name="carried"/> already attached to the mouse at <paramref name="from"/> (MOVE R1).</summary>
-    public MoveTool(Editor editor, Selection carried, Point from) : this(editor)
+    public MoveTool(Editor editor, Selection carried, Point from, bool checkpoint = true) : this(editor)
     {
-        _editor.Checkpoint();
+        if (checkpoint)
+            _editor.Checkpoint();
         _carried = carried;
         _from = from;
     }
+
+    /// <summary>Called when what was carried is dropped or the carrying is cancelled (SPLIT goes on splitting then).</summary>
+    public Action? Done { get; init; }
 
     public string Prompt => _carried is not null
         ? "MOVE: left-click to drop, right-click to rotate. Esc cancels."
@@ -36,8 +40,12 @@ public sealed class MoveTool : ITool
         if (_carried is not null)
         {
             _editor.Sheet.RefreshPins();
+            // Once dropped, what was moved is no longer selected.
+            if (_carried == _editor.Selection)
+                _editor.Selection.Clear();
             _carried = null;
             _editor.NotifyChanged();
+            Done?.Invoke();
             return;
         }
 
@@ -78,6 +86,7 @@ public sealed class MoveTool : ITool
         }
         _carried = null;
         _editor.RevertCheckpoint();
+        Done?.Invoke();
     }
 }
 

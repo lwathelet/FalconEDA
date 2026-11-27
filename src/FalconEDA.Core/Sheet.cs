@@ -16,6 +16,15 @@ public sealed partial class Sheet
     public List<Net> Nets { get; } = new();
     public List<Net> Busses { get; } = new();
 
+    /// <summary>The sheet's description as stored in the file (Eagle allows HTML in it); DESCRIPTION edits it.</summary>
+    public string Description { get; set; } = "";
+
+    /// <summary>The description without HTML, shown in the sheet list (e.g. "PROCESSOR").</summary>
+    public string Title => Schematic.PlainDescription(Description);
+
+    /// <summary>What this sheet was read from (the file's XML), so sheets can be added and removed without touching the others.</summary>
+    public object? Source { get; set; }
+
     /// <summary>True once the drawing on this sheet has changed; unchanged sheets are saved exactly as they were read.</summary>
     public bool Modified { get; set; }
 
@@ -49,15 +58,28 @@ public sealed partial class Sheet
     {
         if (points.Count < 2)
             throw new ArgumentException("A net needs at least two points.", nameof(points));
+        return AddNet(Segments(points, width, NetLayer).ToList(), name);
+    }
 
-        var pins = points.SelectMany(PinsAt).Distinct().ToList();
+    /// <summary>
+    /// Adds net wires drawn one after the other (straight pieces and arcs). A new net gets
+    /// <paramref name="netClass"/>; joining an existing net keeps that net's class, as in Eagle.
+    /// </summary>
+    public Net AddNet(IReadOnlyList<Wire> wires, string? name = null, int netClass = 0)
+    {
+        if (wires.Count == 0)
+            throw new ArgumentException("A net needs at least one wire.", nameof(wires));
+
+        var first = wires[0].From;
+        var last = wires[^1].To;
+        var pins = wires.SelectMany(w => new[] { w.From, w.To }).SelectMany(PinsAt).Distinct().ToList();
 
         // A pin that is already on a net brings that net in too, even where no wire touches.
-        var touched = Nets.Where(n => n.Touches(points[0]) || n.Touches(points[^1]) || n.PinRefs.Any(pins.Contains)).ToList();
+        var touched = Nets.Where(n => n.Touches(first) || n.Touches(last) || n.PinRefs.Any(pins.Contains)).ToList();
         var target = (name is null ? null : Nets.FirstOrDefault(n => n.Name == name)) ?? touched.FirstOrDefault();
         if (target is null)
         {
-            target = new Net { Name = name ?? _owner.NextNetName() };
+            target = new Net { Name = name ?? _owner.NextNetName(), Class = netClass };
             Nets.Add(target);
         }
 
@@ -70,7 +92,7 @@ public sealed partial class Sheet
             Nets.Remove(other);
         }
 
-        target.Wires.AddRange(Segments(points, width, NetLayer));
+        target.Wires.AddRange(wires);
         target.PinRefs.AddRange(pins.Where(p => !target.PinRefs.Contains(p)));
         Modified = true;
         return target;
@@ -83,7 +105,15 @@ public sealed partial class Sheet
         // Eagle rejects a file with plain wires on the Nets or Busses layer; those layers belong to nets and busses.
         if (layer is NetLayer or BusLayer)
             throw new ArgumentException($"Layer {layer} is only for nets and busses.", nameof(layer));
-        Wires.AddRange(Segments(points, width, layer));
+        AddWire(Segments(points, width, layer).ToList());
+    }
+
+    /// <summary>Adds plain wires (straight pieces and arcs) that are not on a net.</summary>
+    public void AddWire(IReadOnlyList<Wire> wires)
+    {
+        if (wires.Any(w => w.Layer is NetLayer or BusLayer))
+            throw new ArgumentException("Layers 91 and 92 are only for nets and busses.", nameof(wires));
+        Wires.AddRange(wires);
         Modified = true;
     }
 
@@ -170,7 +200,13 @@ public sealed partial class Sheet
         Wires.Select(w => w.Clone()).ToList(),
         Instances.Select(i => i.Clone()).ToList(),
         _owner.Parts.Values.ToList(),
-        _owner.Libraries.ToList());
+        _owner.Libraries.ToList(),
+        Plain.Circles.Select(c => c.Clone()).ToList(),
+        Plain.Polygons.Select(p => p.Clone()).ToList(),
+        Plain.Rectangles.Select(r => r.Clone()).ToList(),
+        Plain.Texts.Select(t => t.Clone()).ToList(),
+        Description,
+        _owner.Description);
 
     public void Restore(SheetSnapshot snapshot)
     {
@@ -183,6 +219,20 @@ public sealed partial class Sheet
         Wires.AddRange(snapshot.Wires.Select(w => w.Clone()));
         Instances.Clear();
         Instances.AddRange(snapshot.Instances.Select(i => i.Clone()));
+        Plain.Circles.Clear();
+        Plain.Circles.AddRange(snapshot.Circles.Select(c => c.Clone()));
+        Plain.Polygons.Clear();
+        Plain.Polygons.AddRange(snapshot.Polygons.Select(p => p.Clone()));
+        Plain.Rectangles.Clear();
+        Plain.Rectangles.AddRange(snapshot.Rectangles.Select(r => r.Clone()));
+        Plain.Texts.Clear();
+        Plain.Texts.AddRange(snapshot.Texts.Select(t => t.Clone()));
+        Description = snapshot.Description;
+        if (_owner.Description != snapshot.SchematicDescription)
+        {
+            _owner.Description = snapshot.SchematicDescription;
+            _owner.PartsModified = true;
+        }
 
         // Parts and libraries belong to the whole schematic, but only change together with the sheet being edited.
         _owner.Parts.Clear();
@@ -213,4 +263,10 @@ public sealed record SheetSnapshot(
     IReadOnlyList<Wire> Wires,
     IReadOnlyList<Instance> Instances,
     IReadOnlyList<Part> Parts,
-    IReadOnlyList<KeyValuePair<string, Library>> Libraries);
+    IReadOnlyList<KeyValuePair<string, Library>> Libraries,
+    IReadOnlyList<Circle> Circles,
+    IReadOnlyList<Polygon> Polygons,
+    IReadOnlyList<Rectangle> Rectangles,
+    IReadOnlyList<Text> Texts,
+    string Description,
+    string SchematicDescription);

@@ -7,11 +7,11 @@ public sealed record TextPrimitive(string Value, Point Position, double Size, do
 {
     /// <summary>
     /// Whether <paramref name="p"/> is on the text, within <paramref name="margin"/>. The width is estimated
-    /// (Eagle's proportional font is about 0.8 of the height per character), which is enough to pick it.
+    /// (about 0.68 of the size per character, as on Eagle's screen), which is enough to pick it.
     /// </summary>
     public bool Contains(Point p, double margin)
     {
-        var width = Math.Max(1, Value.Length) * Size * 0.8;
+        var width = Math.Max(1, Overbar.Strip(Value).Length) * Size * 0.68;
         var x0 = Align.H switch { HAlign.Center => -width / 2, HAlign.Right => -width, _ => 0 };
         var y0 = Align.V switch { VAlign.Center => -Size / 2, VAlign.Top => -Size, _ => 0 };
 
@@ -32,6 +32,17 @@ public sealed class SheetView
 {
     private const double PinNameSize = 1.778;
     private const double JunctionRadius = 0.5;
+
+    // Pin drawing, matched to Eagle's screen.
+    private const double PinWidth = 0.1524;
+    private const double PinDotRadius = 0.9;
+    private const double PinClockDepth = 1.6;
+    private const double PinClockHalfWidth = 0.8;
+
+    // Layer 93 Pins (hidden by default): a circle on each connection point with the pin's direction and swap level.
+    private const int PinsLayer = 93;
+    private const double PinPointRadius = 1.0;
+    private const double PinInfoSize = 0.9;
     private const int SymbolLayer = 94;
     private const int NameLayer = 95;
 
@@ -49,8 +60,19 @@ public sealed class SheetView
     public List<Polygon> Polygons { get; } = new();
     public List<TextPrimitive> Texts { get; } = new();
 
-    /// <summary>Origins of parts and of their smashed texts, which Eagle marks with a small cross.</summary>
-    public List<Point> Origins { get; } = new();
+    /// <summary>
+    /// Origins of parts and of their smashed texts, which Eagle marks with a small cross, with the layer they
+    /// go with: a part's origin with Symbols, a name's with Names, a value's with Values. Hiding that layer hides the cross.
+    /// </summary>
+    public List<(Point Position, int Layer)> Origins { get; } = new();
+
+    /// <summary>Just some drawing, e.g. what a drawing tool shows at the mouse before it is placed.</summary>
+    public static SheetView OfGraphics(Graphics graphics)
+    {
+        var view = new SheetView(new Schematic(), 0);
+        view.AddGraphics(graphics, Transform.Identity, text => text);
+        return view;
+    }
 
     public static SheetView Build(Schematic schematic, int sheetIndex)
     {
@@ -68,7 +90,7 @@ public sealed class SheetView
 
     /// <summary>The label or placed attribute (smashed name, value...) whose text is under <paramref name="p"/>.</summary>
     public object? TextOwnerAt(Point p, double margin) =>
-        Texts.Where(t => t.Owner is not null && t.Contains(p, margin)).Select(t => t.Owner).LastOrDefault();
+        Texts.Where(t => t.Owner is Label or PlacedAttribute && t.Contains(p, margin)).Select(t => t.Owner).LastOrDefault();
 
     public Rect? Bounds()
     {
@@ -90,25 +112,25 @@ public sealed class SheetView
             return;
 
         var transform = instance.Transform;
-        Origins.Add(instance.Position);
+        Origins.Add((instance.Position, Sheet.SymbolLayer));
         AddGraphics(symbol.Graphics, transform, text =>
         {
-            // A smashed instance draws its name and value from its own placed attributes instead.
-            if (instance.Smashed && text.StartsWith('>')
-                && instance.Attributes.Any(a => a.Name.Equals(text[1..], StringComparison.OrdinalIgnoreCase)))
+            // A smashed part shows only its own placed texts, as in Eagle 9: a text variable it has no attribute
+            // for (a value it never got, say) is not shown at all, not taken from the symbol.
+            if (instance.Smashed && text.StartsWith('>'))
                 return null;
             return ResolvePlaceholder(text, part, instance);
         });
 
         foreach (var pin in symbol.Pins)
-            AddPin(pin, transform, device?.Connects.GetValueOrDefault((gate.Name, pin.Name)));
+            AddPin(pin, transform, device?.Connects.GetValueOrDefault((gate.Name, pin.Name)), new PinRef(instance.Part, gate.Name, pin.Name));
 
         // An unsmashed part shows its texts where the symbol has them; only a smashed one uses its own.
         foreach (var attribute in instance.Smashed ? instance.Attributes : [])
         {
             if (attribute.Position is not { } position || attribute.Display == AttributeDisplay.Off)
                 continue;
-            Origins.Add(position);
+            Origins.Add((position, attribute.Layer));
             var value = ResolvePlaceholder(">" + attribute.Name, part, instance) ?? "";
             var shown = attribute.Display switch
             {
@@ -120,18 +142,39 @@ public sealed class SheetView
         }
     }
 
-    private void AddPin(Pin pin, Transform transform, string? pad)
+    /// <param name="pinRef">The pin as nets refer to it; its name text carries it, so SHOW can light up the name.</param>
+    private void AddPin(Pin pin, Transform transform, string? pad, PinRef pinRef)
     {
         var direction = Point.Direction(pin.Rotation.Angle);
         var end = pin.Position + direction * pin.LengthMm;
+        var inverted = pin.Function is PinFunction.Dot or PinFunction.DotClock && pin.LengthMm > 2 * PinDotRadius;
+
+        Circles.Add(new Circle { Center = transform.Apply(pin.Position), Radius = PinPointRadius, Width = 0.1, Layer = PinsLayer });
+        var up = Point.Direction(pin.Rotation.Angle + 90);
+        AddText($"{pin.Direction} {pin.SwapLevel}", pin.Position + direction * 0.4 + up * 0.3, PinInfoSize, pin.Rotation,
+            Align.BottomLeft, PinsLayer, transform);
+
+        // An inverted pin ends in a small circle touching the symbol; the line stops at the circle.
+        var lineEnd = inverted ? end - direction * (2 * PinDotRadius) : end;
         if (pin.LengthMm > 0)
-            Wires.Add(new Wire { From = transform.Apply(pin.Position), To = transform.Apply(end), Width = 0.1524, Layer = SymbolLayer });
+            Wires.Add(new Wire { From = transform.Apply(pin.Position), To = transform.Apply(lineEnd), Width = PinWidth, Layer = SymbolLayer });
+        if (inverted)
+            Circles.Add(new Circle { Center = transform.Apply(end - direction * PinDotRadius), Radius = PinDotRadius, Width = PinWidth, Layer = SymbolLayer });
+
+        // A clock pin has a small triangle inside the symbol, pointing in.
+        if (pin.Function is PinFunction.Clock or PinFunction.DotClock && pin.LengthMm > 0)
+        {
+            var normal = Point.Direction(pin.Rotation.Angle + 90);
+            var tip = end + direction * PinClockDepth;
+            foreach (var (a, b) in new[] { (end + normal * PinClockHalfWidth, tip), (tip, end - normal * PinClockHalfWidth) })
+                Wires.Add(new Wire { From = transform.Apply(a), To = transform.Apply(b), Width = PinWidth, Layer = SymbolLayer });
+        }
 
         if (pin.Visible is PinVisible.Pin or PinVisible.Both)
         {
             var namePosition = end + direction * 2.54;
             AddText(pin.DisplayName, namePosition, PinNameSize, pin.Rotation,
-                new Align(HAlign.Left, VAlign.Center), NameLayer, transform);
+                new Align(HAlign.Left, VAlign.Center), NameLayer, transform, pinRef);
         }
 
         if (pad is not null && pin.Visible is PinVisible.Pad or PinVisible.Both && pin.LengthMm > 0)
@@ -166,6 +209,7 @@ public sealed class SheetView
                 To = transform.Apply(w.To),
                 Width = w.Width,
                 Layer = w.Layer,
+                Style = w.Style,
                 Curve = transform.Rotation.Mirror ? -w.Curve : w.Curve,
             });
         }

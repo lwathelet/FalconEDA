@@ -23,12 +23,9 @@ public sealed class EditorCanvas : Control
     public static readonly StyledProperty<Editor?> EditorProperty =
         AvaloniaProperty.Register<EditorCanvas, Editor?>(nameof(Editor));
 
-    private static readonly IBrush GridBrush = new SolidColorBrush(Color.FromRgb(110, 110, 110));
+    private static readonly IPen GridPen = new Pen(new SolidColorBrush(Color.FromRgb(48, 48, 48)), 1);
     private static readonly IPen OriginPen = new Pen(Brushes.Gray, 1);
-    private static readonly IBrush HighlightBrush = new SolidColorBrush(Color.FromRgb(255, 255, 255));
 
-    // What SHOW points out: yellow, so it is not taken for the (white) group.
-    private static readonly IBrush ShowBrush = new SolidColorBrush(Color.FromRgb(255, 230, 60));
     private static readonly IPen SelectionRectPen = new Pen(Brushes.White, 1, new DashStyle(new double[] { 4, 3 }, 0));
 
     // Below this many pixels of mouse travel, a press and release is a click, not a drag.
@@ -36,7 +33,7 @@ public sealed class EditorCanvas : Control
     private static readonly Typeface TextFace = new("Arial");
 
     // The usual 16-colour palette on a black background, indexed by the layer colour stored in Eagle files.
-    private static readonly IBrush[] Palette = new[]
+    internal static readonly IBrush[] Palette = new[]
     {
         (0, 0, 0), (50, 50, 200), (50, 200, 50), (50, 200, 200), (200, 50, 50), (200, 50, 200), (200, 200, 50), (200, 200, 200),
         (80, 80, 80), (0, 0, 255), (0, 255, 0), (0, 255, 255), (255, 0, 0), (255, 0, 255), (255, 255, 0), (255, 255, 255),
@@ -185,49 +182,47 @@ public sealed class EditorCanvas : Control
             DrawWire(context, wire);
         foreach (var text in view.Texts.Where(t => IsLayerVisible(t.Layer)))
             DrawText(context, text);
-        foreach (var o in view.Origins.Select(ToScreen))
+        // Each origin cross in the colour of its layer, as in Eagle.
+        foreach (var (position, layer) in view.Origins.Where(o => IsLayerVisible(o.Layer)))
         {
-            context.DrawLine(OriginPen, o - new Vector(3, 0), o + new Vector(3, 0));
-            context.DrawLine(OriginPen, o - new Vector(0, 3), o + new Vector(0, 3));
+            var o = ToScreen(position);
+            var pen = new Pen(LayerBrush(layer), 1);
+            context.DrawLine(pen, o - new Vector(3, 0), o + new Vector(3, 0));
+            context.DrawLine(pen, o - new Vector(0, 3), o + new Vector(0, 3));
         }
 
         if (editor.Tool is { } tool)
         {
             foreach (var wire in tool.Preview)
                 DrawWire(context, wire);
+            if (tool.PreviewShapes is { } shapes)
+            {
+                var preview = SheetView.OfGraphics(shapes);
+                foreach (var polygon in preview.Polygons)
+                    DrawPolygon(context, polygon);
+                foreach (var circle in preview.Circles)
+                    DrawCircle(context, circle);
+                foreach (var wire in preview.Wires)
+                    DrawWire(context, wire);
+                foreach (var text in preview.Texts)
+                    DrawText(context, text);
+            }
+            foreach (var junction in tool.PreviewJunctions)
+            {
+                var radius = Math.Max(2.5, 0.5 * _scale);
+                context.DrawEllipse(LayerBrush(Sheet.NetLayer), null, ToScreen(junction), radius, radius);
+            }
         }
 
-        DrawSelection(context, editor.Highlight, ShowBrush, editor);
-        DrawSelection(context, editor.Selection, HighlightBrush, editor);
+        DrawBright(context, editor, view, editor.Highlight);
+        DrawBright(context, editor, view, editor.Selection);
         if (_dragRect is { } rect)
             context.DrawRectangle(null, SelectionRectPen, rect);
     }
 
-    /// <summary>The group is drawn over the sheet in white, like Eagle's highlighted group; what SHOW found in yellow.</summary>
-    private void DrawSelection(DrawingContext context, Selection selection, IBrush brush, Editor editor)
-    {
-        if (selection.IsEmpty)
-            return;
-
-        void Line(Wire w, double width) =>
-            context.DrawLine(new Pen(brush, Math.Max(1.5, width * _scale), lineCap: PenLineCap.Round), ToScreen(w.From), ToScreen(w.To));
-
-        foreach (var wire in selection.Wires)
-            Line(wire, wire.Width);
-        foreach (var instance in selection.Instances)
-        {
-            foreach (var wire in editor.Sheet.Outline(instance))
-                Line(wire, wire.Width);
-        }
-        foreach (var label in selection.Labels)
-            context.DrawEllipse(null, new Pen(brush, 1.5), ToScreen(label.Position), 4, 4);
-        foreach (var attribute in selection.Attributes.Where(a => a.Position is not null))
-            context.DrawEllipse(null, new Pen(brush, 1.5), ToScreen(attribute.Position!.Value), 4, 4);
-    }
-
+    /// <summary>The grid as thin lines; while they would be closer than a few pixels, only every second, fourth... is drawn.</summary>
     private void DrawGrid(DrawingContext context, Editor editor)
     {
-        // Show every grid point while they are far enough apart, otherwise thin them out.
         var step = editor.Grid.SizeMm;
         while (step * _scale < 10)
             step *= 2;
@@ -236,17 +231,21 @@ public sealed class EditorCanvas : Control
         var bottomRight = ToWorld(new Point(Bounds.Width, Bounds.Height));
         for (var i = Math.Ceiling(topLeft.X / step); i * step <= bottomRight.X; i++)
         {
-            for (var j = Math.Ceiling(bottomRight.Y / step); j * step <= topLeft.Y; j++)
-            {
-                var s = ToScreen(new CorePoint(i * step, j * step));
-                context.DrawRectangle(GridBrush, null, new Rect(s.X, s.Y, 1, 1));
-            }
+            var x = Math.Round(ToScreen(new CorePoint(i * step, 0)).X) + 0.5;
+            context.DrawLine(GridPen, new Point(x, 0), new Point(x, Bounds.Height));
+        }
+        for (var j = Math.Ceiling(bottomRight.Y / step); j * step <= topLeft.Y; j++)
+        {
+            var y = Math.Round(ToScreen(new CorePoint(0, j * step)).Y) + 0.5;
+            context.DrawLine(GridPen, new Point(0, y), new Point(Bounds.Width, y));
         }
     }
 
     private void DrawWire(DrawingContext context, Wire wire)
     {
-        var pen = new Pen(LayerBrush(wire.Layer), Math.Max(1, wire.Width * _scale), lineCap: PenLineCap.Round);
+        var thickness = Math.Max(1, wire.Width * _scale);
+        var pen = new Pen(LayerBrush(wire.Layer), thickness, Dashes(wire.Style, thickness),
+            lineCap: wire.Style == "continuous" ? PenLineCap.Round : PenLineCap.Flat);
         var from = ToScreen(wire.From);
         var to = ToScreen(wire.To);
         if (wire.Curve == 0)
@@ -267,6 +266,19 @@ public sealed class EditorCanvas : Control
             g.EndFigure(false);
         }
         context.DrawGeometry(null, pen, geometry);
+    }
+
+    /// <summary>Dash pattern of a line style, in mm on the drawing, given to Avalonia in multiples of the pen thickness.</summary>
+    private IDashStyle? Dashes(string style, double thickness)
+    {
+        double[]? mm = style switch
+        {
+            "longdash" => [1.6, 0.8],
+            "shortdash" => [0.6, 0.6],
+            "dashdot" => [1.6, 0.5, 0.15, 0.5],
+            _ => null,
+        };
+        return mm is null ? null : new DashStyle(mm.Select(d => d * _scale / thickness), 0);
     }
 
     private void DrawCircle(DrawingContext context, Circle circle)
@@ -296,15 +308,66 @@ public sealed class EditorCanvas : Control
         context.DrawGeometry(brush, pen, geometry);
     }
 
-    private void DrawText(DrawingContext context, TextPrimitive text)
+    /// <summary>
+    /// What SHOW points out and the selected group, drawn as Eagle does: the objects themselves in a brighter version
+    /// of their own colour (wires, parts with their texts, labels, pins with their names), without extra markers.
+    /// </summary>
+    private void DrawBright(DrawingContext context, Editor editor, SheetView view, Selection selection)
     {
-        // Eagle's size is the height of a capital letter; a capital is about 0.72 em in common fonts.
-        var capHeight = text.Size * _scale;
-        if (capHeight < 2.5 || string.IsNullOrEmpty(text.Value))
+        if (selection.IsEmpty)
             return;
 
-        var formatted = new FormattedText(text.Value, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            TextFace, capHeight / 0.72, LayerBrush(text.Layer));
+        void Bright(Wire wire) => context.DrawLine(
+            new Pen(BrightBrush(wire.Layer), Math.Max(2, wire.Width * _scale * 1.5), lineCap: PenLineCap.Round),
+            ToScreen(wire.From), ToScreen(wire.To));
+
+        foreach (var wire in selection.Wires)
+            Bright(wire);
+        foreach (var pin in selection.Pins)
+        {
+            if (editor.Sheet.PinLine(pin) is { } line)
+                Bright(line);
+        }
+        foreach (var instance in selection.Instances)
+        {
+            foreach (var wire in editor.Sheet.Outline(instance))
+                Bright(wire);
+        }
+
+        // Texts: labels, the names of the pins, the name and value texts of the parts, and texts picked on their own.
+        var partTexts = selection.Instances.SelectMany(i => i.Attributes).Concat(selection.Attributes).ToHashSet();
+        foreach (var text in view.Texts.Where(t => t.Owner switch
+                 {
+                     FalconEDA.Core.Label label => selection.Labels.Contains(label),
+                     PinRef pin => selection.Pins.Contains(pin),
+                     PlacedAttribute attribute => partTexts.Contains(attribute),
+                     _ => false,
+                 }))
+            DrawText(context, text, BrightBrush(text.Layer));
+    }
+
+    /// <summary>A layer's colour, lightened towards white.</summary>
+    private IBrush BrightBrush(int layer)
+    {
+        var color = LayerBrush(layer) is ISolidColorBrush solid ? solid.Color : Colors.White;
+        byte Mix(byte c) => (byte)(c + (255 - c) * 0.55);
+        return new SolidColorBrush(Color.FromRgb(Mix(color.R), Mix(color.G), Mix(color.B)));
+    }
+
+    private void DrawText(DrawingContext context, TextPrimitive text, IBrush? brush = null)
+    {
+        // Matched to Eagle's screen: a capital letter is about 0.74 of the text size high and a character about
+        // 0.68 of it wide on average. A font size of 1.15 × the text size gives both, so long pin names fit as in Eagle.
+        var size = text.Size * _scale;
+        if (size < 3 || string.IsNullOrEmpty(text.Value))
+            return;
+        var capHeight = size * 0.74;
+
+        // "!CE" is drawn as CE with a bar over it, as in Eagle.
+        var (shown, bars) = Overbar.Parse(text.Value);
+        var foreground = brush ?? LayerBrush(text.Layer);
+        var formatted = new FormattedText(shown, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            TextFace, size * 1.15, foreground);
 
         // Offset from the anchor to the top-left of the text box, in unrotated screen space.
         var x = text.Align.H switch
@@ -313,7 +376,7 @@ public sealed class EditorCanvas : Control
             HAlign.Right => -formatted.Width,
             _ => 0,
         };
-        var lastBaseline = formatted.Height - (formatted.Height / Math.Max(1, text.Value.Split('\n').Length)) + formatted.Baseline;
+        var lastBaseline = formatted.Height - (formatted.Height / Math.Max(1, shown.Split('\n').Length)) + formatted.Baseline;
         var y = text.Align.V switch
         {
             VAlign.Top => -(formatted.Baseline - capHeight),
@@ -324,7 +387,19 @@ public sealed class EditorCanvas : Control
         var anchor = ToScreen(text.Position);
         var transform = Matrix.CreateRotation(-text.Angle * Math.PI / 180) * Matrix.CreateTranslation(anchor.X, anchor.Y);
         using (context.PushTransform(transform))
+        {
             context.DrawText(formatted, new Point(x, y));
+
+            // The bar sits a little above the capital letters, over exactly the marked characters.
+            var barPen = new Pen(foreground, Math.Max(1, size * 0.08));
+            foreach (var (start, length) in bars)
+            {
+                if (formatted.BuildHighlightGeometry(new Point(x, y), start, length)?.Bounds is not { } box)
+                    continue;
+                var barY = box.Top + formatted.Baseline - capHeight - size * 0.12;
+                context.DrawLine(barPen, new Point(box.Left, barY), new Point(box.Right, barY));
+            }
+        }
     }
 
     private CorePoint Snapped(Point screen, bool snap)
@@ -349,6 +424,12 @@ public sealed class EditorCanvas : Control
             rightTool.RightClick(Snapped(point.Position, rightTool.SnapToGrid));
             e.Handled = true;
         }
+        else if (point.Properties.IsRightButtonPressed && Editor is { } menuEditor
+            && PartMenu.PartAt(menuEditor, ToWorld(point.Position), PickRadius) is { } part)
+        {
+            ShowPartMenu(menuEditor, part, ToWorld(point.Position));
+            e.Handled = true;
+        }
         else if (point.Properties.IsLeftButtonPressed && Editor?.Tool is { } tool)
         {
             tool.Click(Snapped(point.Position, tool.SnapToGrid), PickRadius, e.ClickCount);
@@ -361,6 +442,40 @@ public sealed class EditorCanvas : Control
             e.Pointer.Capture(this);
             e.Handled = true;
         }
+    }
+
+    /// <summary>Raised by the right-click menu on a part: the command, where the part was clicked, the pick radius.</summary>
+    public event Action<string, CorePoint, double>? PartCommandRequested;
+
+    // Right-click on a part with no command running: Eagle's context menu for that part.
+    private void ShowPartMenu(Editor editor, Instance part, CorePoint at)
+    {
+        var radius = PickRadius;
+        var items = new List<object>
+        {
+            new MenuItem { Header = DescribePart(editor, part), IsEnabled = false, FontWeight = FontWeight.SemiBold },
+            new Separator(),
+        };
+        foreach (var (label, command) in PartMenu.Items)
+        {
+            var item = new MenuItem { Header = label };
+            item.Click += (_, _) => PartCommandRequested?.Invoke(command, at, radius);
+            items.Add(item);
+        }
+        var menu = new ContextMenu { ItemsSource = items, Placement = PlacementMode.Pointer };
+        menu.Closed += (_, _) => ContextMenu = null;
+        ContextMenu = menu;
+        menu.Open(this);
+    }
+
+    private static string DescribePart(Editor editor, Instance instance)
+    {
+        var name = editor.Schematic.Parts.TryGetValue(instance.Part, out var p) && p.Value is { Length: > 0 } value
+            ? $"{instance.Part}, {value}"
+            : instance.Part;
+        return string.IsNullOrEmpty(instance.Gate) || instance.Gate.Contains('$')
+            ? name
+            : $"{name} (gate {instance.Gate})";
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)

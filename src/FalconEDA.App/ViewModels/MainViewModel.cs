@@ -41,8 +41,88 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private IReadOnlyList<string> _sheetNames = Array.Empty<string>();
 
+    // NET and WIRE options shown in the parameter toolbar while drawing, as in Eagle.
     [ObservableProperty]
-    private int _sheetIndex;
+    private bool _showWireOptions;
+
+    [ObservableProperty]
+    private bool _showNetClass;
+
+    [ObservableProperty]
+    private BendOption? _selectedBend;
+
+    [ObservableProperty]
+    private string _selectedLineStyle = "continuous";
+
+    [ObservableProperty]
+    private IReadOnlyList<NetClass> _netClasses = Array.Empty<NetClass>();
+
+    [ObservableProperty]
+    private NetClass? _selectedNetClass;
+
+    [ObservableProperty]
+    private bool _miterRound = true;
+
+    [ObservableProperty]
+    private bool _miterStraight;
+
+    [ObservableProperty]
+    private string _miterRadiusText = "0";
+
+    /// <summary>The bends of NET and WIRE with a small drawing of each, in Eagle's order (SET WIRE_BEND).</summary>
+    public IReadOnlyList<BendOption> Bends { get; } =
+    [
+        new(WireBend.HorizontalThenVertical, "M3,20 H19 V4", "Horizontal, then vertical"),
+        new(WireBend.StraightThen45, "M2,20 H8 L20,8", "Straight, then 45°"),
+        new(WireBend.Direct, "M3,21 L21,3", "Direct"),
+        new(WireBend.Diagonal45ThenStraight, "M3,20 L13,10 H21", "45°, then straight"),
+        new(WireBend.VerticalThenHorizontal, "M3,21 V5 H19", "Vertical, then horizontal"),
+        new(WireBend.QuarterCircle, "M3,21 A16,16 0 0 1 19,5", "Quarter circle"),
+    ];
+
+    public IReadOnlyList<string> LineStyles => Editor.LineStyles;
+
+    partial void OnSelectedBendChanged(BendOption? value)
+    {
+        if (value is not null && Editor.Bend != value.Bend)
+            Editor.Bend = value.Bend;
+    }
+
+    partial void OnSelectedLineStyleChanged(string value) => Editor.LineStyle = value;
+
+    partial void OnSelectedNetClassChanged(NetClass? value)
+    {
+        if (value is not null)
+            Editor.NetClass = value.Number;
+    }
+
+    [RelayCommand]
+    private void SetMiter(string style)
+    {
+        MiterRound = style == "Round";
+        MiterStraight = !MiterRound;
+        Editor.Miter = MiterRound ? MiterStyle.Round : MiterStyle.Straight;
+        Editor.NotifyChanged();
+    }
+
+    // The corner radius is typed in the grid unit, like the coordinates.
+    partial void OnMiterRadiusTextChanged(string value)
+    {
+        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var radius) && radius >= 0)
+        {
+            Editor.MiterRadius = radius * Editor.Grid.Unit.ToMm();
+            Editor.NotifyChanged();
+        }
+    }
+
+    /// <summary>The sheet list as in Eagle: "new", "remove", then the sheets; this is the index in that list.</summary>
+    [ObservableProperty]
+    private int _sheetChoice;
+
+    private const int FirstSheetChoice = 2;
+
+    /// <summary>Raised by "remove" in the sheet list: the window asks before the sheet is removed.</summary>
+    public event Action<int, string>? RemoveSheetRequested;
 
     public MainViewModel()
     {
@@ -97,10 +177,49 @@ public partial class MainViewModel : ViewModelBase
             Editor.ActiveLayer = value.Number;
     }
 
-    partial void OnSheetIndexChanged(int value)
+    partial void OnSheetChoiceChanged(int value)
     {
-        if (value >= 0 && value != Editor.SheetIndex)
-            Execute($"EDIT .s{value + 1}");
+        if (value < 0 || value == Editor.SheetIndex + FirstSheetChoice)
+            return;
+
+        var count = Editor.Schematic.Sheets.Count;
+        if (value == 0)
+        {
+            Execute($"EDIT .s{count + 1}");
+        }
+        else if (value == 1)
+        {
+            if (count == 1)
+                Status = "The last sheet cannot be removed.";
+            else
+                RemoveSheetRequested?.Invoke(Editor.SheetIndex + 1, SheetNames[Editor.SheetIndex + FirstSheetChoice]);
+        }
+        else
+        {
+            Execute($"EDIT .s{value - FirstSheetChoice + 1}");
+        }
+
+        // "new" and "remove" are actions, not places: the list shows the sheet again.
+        Dispatcher.UIThread.Post(UpdateSheetNames);
+    }
+
+    /// <summary>The sheet list: "new", "remove", then each sheet as 1/4 with its description, as in Eagle.</summary>
+    private void UpdateSheetNames()
+    {
+        var sheets = Editor.Schematic.Sheets;
+        var names = new List<string> { "new", "remove" };
+        names.AddRange(sheets.Select((s, i) => $"{i + 1}/{sheets.Count} {s.Title.Split('\n')[0].Trim()}".TrimEnd()));
+        if (!names.SequenceEqual(SheetNames))
+            SheetNames = names;
+        SheetChoice = Editor.SheetIndex + FirstSheetChoice;
+    }
+
+    /// <summary>File, New: an empty schematic with one sheet.</summary>
+    public void NewFile()
+    {
+        Editor.Load(Schematic.CreateNew(), null);
+        RefreshSchematic();
+        Status = "New schematic";
     }
 
     public void OpenFile(string path)
@@ -109,6 +228,7 @@ public partial class MainViewModel : ViewModelBase
         {
             Editor.Load(EagleSchematicReader.Read(path), path);
             RefreshSchematic();
+            Settings.AddRecent(path);
             Status = $"Opened {path}";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException or FormatException)
@@ -125,6 +245,7 @@ public partial class MainViewModel : ViewModelBase
             EagleSchematicWriter.Save(Editor.Schematic, path);
             Editor.MarkSaved(path);
             RefreshSchematic();
+            Settings.AddRecent(path);
             Status = $"Saved {path}";
             return true;
         }
@@ -171,6 +292,24 @@ public partial class MainViewModel : ViewModelBase
     /// <summary>Toolbar buttons and menus run the same text commands as the command line.</summary>
     [RelayCommand]
     private void RunText(string text) => Execute(text);
+
+    /// <summary>An entry of the right-click menu on a part: the command for that part only.</summary>
+    public void RunOnPart(string command, FalconEDA.Core.Point p, double radius)
+    {
+        _lastMessage = null;
+        try
+        {
+            var result = PartMenu.Run(Editor, command, p, radius);
+            // A one-click command ends at once; keep what it said (SHOW) instead of an empty status.
+            Status = result.Length > 0 ? result : Editor.Tool?.Prompt ?? _lastMessage ?? "";
+        }
+        catch (Exception ex) when (ex is FormatException or CommandException)
+        {
+            Status = "Error: " + ex.Message;
+        }
+    }
+
+    private string? _lastMessage;
 
     /// <summary>Esc: cancels the command in progress, or else clears the group.</summary>
     [RelayCommand]
@@ -255,13 +394,18 @@ public partial class MainViewModel : ViewModelBase
         {
             Status = message;
             Editor.Message = null;
+            _lastMessage = message;
         }
         else if (Editor.Tool is { } tool)
             Status = tool.Prompt;
         else if (_lastTool is not null)
             Status = "";
         _lastTool = Editor.Tool;
-        SheetIndex = Editor.SheetIndex;
+        ShowWireOptions = Editor.Tool is PolylineTool;
+        ShowNetClass = Editor.Tool is PolylineTool { IsNet: true };
+        if (SelectedBend?.Bend != Editor.Bend)
+            SelectedBend = Bends.First(b => b.Bend == Editor.Bend);
+        UpdateSheetNames();
         UpdateTitle();
         UpdateCoordinates();
     }
@@ -271,13 +415,15 @@ public partial class MainViewModel : ViewModelBase
     {
         var schematic = Editor.Schematic;
 
-        // Layers below 90 belong to boards; a schematic only draws on the upper ones.
-        Layers = schematic.Layers.Where(l => l.Number >= 90).ToList();
+        // Only the schematic layers are offered: below 90 belong to boards (and the simulation), 98 and up are not drawn on.
+        Layers = schematic.Layers.Where(Schematic.IsSchematicLayer).ToList();
         ActiveLayer = Layers.FirstOrDefault(l => l.Number == Sheet.NetLayer) ?? Layers.FirstOrDefault();
 
-        var count = schematic.Sheets.Count;
-        SheetNames = Enumerable.Range(1, count).Select(i => $"{i}/{count}").ToList();
-        SheetIndex = Editor.SheetIndex;
+        NetClasses = schematic.NetClasses.ToList();
+        SelectedNetClass = NetClasses.FirstOrDefault(c => c.Number == Editor.NetClass) ?? NetClasses.FirstOrDefault();
+        SelectedBend ??= Bends.First(b => b.Bend == Editor.Bend);
+
+        UpdateSheetNames();
 
         UpdateTitle();
         UpdateCoordinates();
@@ -299,4 +445,10 @@ public partial class MainViewModel : ViewModelBase
     }
 
     private static string Format(double value) => (Math.Round(value, 3) + 0.0).ToString("0.0##", CultureInfo.InvariantCulture);
+}
+
+/// <summary>One bend in the bend list: the bend, its drawing (24 x 24) and its name.</summary>
+public sealed record BendOption(WireBend Bend, string IconData, string Name)
+{
+    public Avalonia.Media.Geometry Icon { get; } = Avalonia.Media.Geometry.Parse(IconData);
 }

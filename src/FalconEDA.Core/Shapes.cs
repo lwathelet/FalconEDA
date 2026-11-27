@@ -34,6 +34,9 @@ public sealed class Layer
 
     /// <summary>Index into the 16-colour palette, as stored in Eagle files.</summary>
     public int Color { get; init; } = 7;
+
+    /// <summary>Eagle's fill pattern number; 1 is solid.</summary>
+    public int Fill { get; init; } = 1;
     public bool Visible { get; set; } = true;
 
     public override string ToString() => $"{Number} {Name}";
@@ -43,14 +46,14 @@ public sealed class Wire
 {
     public required Point From { get; set; }
     public required Point To { get; set; }
-    public double Width { get; init; } = 0.15;
+    public double Width { get; set; } = 0.15;
     public int Layer { get; init; }
 
     /// <summary>Arc angle in degrees; positive is counter-clockwise, 0 is a straight line.</summary>
     public double Curve { get; set; }
 
     /// <summary>Eagle line style: continuous, longdash, shortdash or dashdot.</summary>
-    public string Style { get; init; } = "continuous";
+    public string Style { get; set; } = "continuous";
 
     /// <summary>End cap of an arc: round or flat.</summary>
     public string Cap { get; init; } = "round";
@@ -69,15 +72,25 @@ public sealed class Circle
     public required double Radius { get; init; }
 
     /// <summary>Line width; 0 means filled.</summary>
-    public double Width { get; init; }
+    public double Width { get; set; }
     public int Layer { get; init; }
+
+    /// <summary>What this circle was read from (the file's XML), so it is written back unchanged.</summary>
+    public object? Source { get; set; }
+
+    public Circle Clone() => (Circle)MemberwiseClone();
 }
 
 public sealed class Polygon
 {
     public required IReadOnlyList<Point> Vertices { get; init; }
-    public double Width { get; init; }
+    public double Width { get; set; }
     public int Layer { get; init; }
+
+    /// <summary>What this polygon was read from (the file's XML), so it is written back unchanged.</summary>
+    public object? Source { get; set; }
+
+    public Polygon Clone() => (Polygon)MemberwiseClone();
 }
 
 public sealed class Rectangle
@@ -86,16 +99,26 @@ public sealed class Rectangle
     public required Point Max { get; init; }
     public int Layer { get; init; }
     public Rotation Rotation { get; init; }
+
+    /// <summary>What this rectangle was read from (the file's XML), so it is written back unchanged.</summary>
+    public object? Source { get; set; }
+
+    public Rectangle Clone() => (Rectangle)MemberwiseClone();
 }
 
 public sealed class Text
 {
     public required string Value { get; init; }
     public required Point Position { get; init; }
-    public double Size { get; init; } = 1.778;
+    public double Size { get; set; } = 1.778;
     public int Layer { get; init; }
     public Rotation Rotation { get; init; }
     public Align Align { get; init; } = Align.BottomLeft;
+
+    /// <summary>What this text was read from (the file's XML), so it is written back unchanged.</summary>
+    public object? Source { get; set; }
+
+    public Text Clone() => (Text)MemberwiseClone();
 }
 
 public sealed class Frame
@@ -111,6 +134,9 @@ public enum PinLength { Point, Short, Middle, Long }
 
 public enum PinVisible { Off, Pad, Pin, Both }
 
+/// <summary>Eagle's pin function: an inverting circle (dot), a clock triangle (clk), or both (dotclk).</summary>
+public enum PinFunction { None, Dot, Clock, DotClock }
+
 public sealed class Pin
 {
     public required string Name { get; init; }
@@ -120,6 +146,13 @@ public sealed class Pin
     public Rotation Rotation { get; init; }
     public PinLength Length { get; init; } = PinLength.Long;
     public PinVisible Visible { get; init; } = PinVisible.Both;
+    public PinFunction Function { get; init; }
+
+    /// <summary>Eagle's pin direction (nc, in, out, io, oc, pwr, pas, hiz, sup); io when not given.</summary>
+    public string Direction { get; init; } = "io";
+
+    /// <summary>Pins with the same swap level above 0 can be swapped.</summary>
+    public int SwapLevel { get; init; }
 
     public double LengthMm => Length switch
     {

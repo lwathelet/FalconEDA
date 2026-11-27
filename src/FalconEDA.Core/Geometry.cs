@@ -103,6 +103,37 @@ public static class GeometryMath
 
     public static double NormalizeAngle(double degrees) => ((degrees % 360) + 360) % 360;
 
+    /// <summary>Whether <paramref name="p"/> is inside the polygon (even-odd rule).</summary>
+    public static bool InsidePolygon(Point p, IReadOnlyList<Point> vertices)
+    {
+        var inside = false;
+        for (int i = 0, j = vertices.Count - 1; i < vertices.Count; j = i++)
+        {
+            var a = vertices[i];
+            var b = vertices[j];
+            if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X - a.X) * (p.Y - a.Y) / (b.Y - a.Y) + a.X)
+                inside = !inside;
+        }
+        return inside;
+    }
+
+    /// <summary>
+    /// The arc angle (Eagle's curve, counter-clockwise positive) of the arc from <paramref name="from"/> to
+    /// <paramref name="to"/> that passes through <paramref name="through"/>; 0 when the three points are in line.
+    /// </summary>
+    public static double ArcCurve(Point from, Point to, Point through)
+    {
+        var cross = (to.X - from.X) * (through.Y - from.Y) - (to.Y - from.Y) * (through.X - from.X);
+        if (Math.Abs(cross) < 1e-9 || SamePoint(from, to))
+            return 0;
+        // The angle at the point on the arc is half of the arc not containing it (inscribed angle).
+        var a = from - through;
+        var b = to - through;
+        var angle = Math.Acos(Math.Clamp((a.X * b.X + a.Y * b.Y) / (a.DistanceTo(new Point(0, 0)) * b.DistanceTo(new Point(0, 0))), -1, 1)) * 180 / Math.PI;
+        var curve = Math.Min(359.9, 360 - 2 * angle);
+        return Math.Round(-Math.Sign(cross) * curve, 4);
+    }
+
     /// <summary>Turns <paramref name="p"/> 90 degrees counter-clockwise around <paramref name="pivot"/>.</summary>
     public static Point Rotate90(Point p, Point pivot) => new(pivot.X - (p.Y - pivot.Y), pivot.Y + (p.X - pivot.X));
 

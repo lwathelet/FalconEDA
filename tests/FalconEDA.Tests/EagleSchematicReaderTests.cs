@@ -153,4 +153,17 @@ public class EagleSchematicReaderTests
 
         Assert.DoesNotContain(view.Texts, t => t.Value.StartsWith('>'));
     }
+
+    [Fact]
+    public void A_smashed_part_shows_only_its_own_texts_like_eagle()
+    {
+        // Smashed with a NAME attribute only: Eagle shows the name, and no value at all.
+        var xml = Sample.Replace("<instance part=\"R1\" gate=\"G$1\" x=\"50.8\" y=\"25.4\" rot=\"R90\"/>",
+            "<instance part=\"R1\" gate=\"G$1\" x=\"50.8\" y=\"25.4\" smashed=\"yes\" rot=\"R90\"><attribute name=\"NAME\" x=\"55\" y=\"25\" size=\"1.778\" layer=\"95\"/></instance>");
+        var texts = SheetView.Build(EagleSchematicReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(xml))), 0).Texts.Select(t => t.Value).ToList();
+
+        Assert.Contains("R1", texts);
+        Assert.DoesNotContain("10k", texts);
+        Assert.DoesNotContain("10k 1%", texts);
+    }
 }

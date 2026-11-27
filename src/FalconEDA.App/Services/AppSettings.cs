@@ -14,6 +14,64 @@ public sealed class AppSettings
     /// <summary>Folders with library files (.lbr). Only local folders: FalconEDA has no cloud libraries.</summary>
     public List<string> LibraryFolders { get; set; } = new() { @"C:\Wattlet\R&D\eagle\lbr" };
 
+    /// <summary>Keys that run commands (Options, Assign), as Eagle's ASSIGN.</summary>
+    public List<KeyAssignment> KeyAssignments { get; set; } = DefaultAssignments();
+
+    public static List<KeyAssignment> DefaultAssignments() =>
+    [
+        new() { Key = "F5", Command = "WINDOW FIT" },
+        new() { Key = "F6", Command = "GRID" },
+        new() { Key = "F7", Command = "MOVE" },
+        new() { Key = "F8", Command = "SPLIT" },
+        new() { Key = "F9", Command = "UNDO" },
+        new() { Key = "Shift+Ctrl+A", Command = "ADD" },
+        new() { Key = "Shift+Ctrl+C", Command = "COPY" },
+        new() { Key = "Ctrl+D", Command = "DELETE" },
+        new() { Key = "Ctrl+G", Command = "GROUP" },
+        new() { Key = "Shift+Ctrl+I", Command = "INVOKE" },
+        new() { Key = "Ctrl+M", Command = "MOVE" },
+        new() { Key = "Alt+N", Command = "NET" },
+        new() { Key = "Shift+Ctrl+N", Command = "NAME" },
+        new() { Key = "Shift+Ctrl+P", Command = "POLYGON" },
+        new() { Key = "Ctrl+T", Command = "TEXT" },
+        new() { Key = "Shift+Ctrl+V", Command = "VALUE" },
+        new() { Key = "Ctrl+W", Command = "WIRE" },
+    ];
+
+    /// <summary>Schematics opened or saved lately, newest first (File, Open recent).</summary>
+    public List<string> RecentFiles { get; set; } = new();
+
+    private const int MaxRecentFiles = 10;
+
+    /// <summary>Puts <paramref name="path"/> first in the recent files and saves the settings.</summary>
+    public void AddRecent(string path)
+    {
+        var full = Path.GetFullPath(path);
+        RecentFiles.RemoveAll(p => string.Equals(p, full, StringComparison.OrdinalIgnoreCase));
+        RecentFiles.Insert(0, full);
+        if (RecentFiles.Count > MaxRecentFiles)
+            RecentFiles.RemoveRange(MaxRecentFiles, RecentFiles.Count - MaxRecentFiles);
+        TrySave();
+    }
+
+    public void RemoveRecent(string path)
+    {
+        RecentFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        TrySave();
+    }
+
+    // The recent files are a convenience: not being able to store them must not stop opening or saving.
+    private void TrySave()
+    {
+        try
+        {
+            Save();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     public static AppSettings Load()
     {
         try
@@ -33,4 +91,11 @@ public sealed class AppSettings
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
     }
+}
+
+/// <summary>A key and the command it runs, e.g. F7 and MOVE.</summary>
+public sealed class KeyAssignment
+{
+    public string Key { get; set; } = "";
+    public string Command { get; set; } = "";
 }

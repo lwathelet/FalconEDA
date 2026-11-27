@@ -160,6 +160,21 @@ public class GroupEditingTests
     }
 
     [Fact]
+    public void Dropping_the_moved_group_deselects_it()
+    {
+        SelectEverything();
+        Run("MOVE;");
+        var tool = Assert.IsType<MoveTool>(_editor.Tool);
+
+        tool.Click(new Point(50.8, 25.4), 0.5, 1);
+        tool.Move(new Point(60.8, 25.4));
+        tool.Click(new Point(60.8, 25.4), 0.5, 1);
+
+        Assert.True(_editor.Selection.IsEmpty);
+        Assert.Equal(new Point(60.8, 25.4), R("R1").Position);
+    }
+
+    [Fact]
     public void Group_all_and_delete_empty_the_sheet()
     {
         Run("GROUP ALL;");

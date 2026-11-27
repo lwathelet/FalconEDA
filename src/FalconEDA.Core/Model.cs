@@ -68,7 +68,7 @@ public sealed class PlacedAttribute
 {
     public required string Name { get; init; }
     public Point? Position { get; set; }
-    public double Size { get; init; } = 1.778;
+    public double Size { get; set; } = 1.778;
     public int Layer { get; init; }
     public Rotation Rotation { get; set; }
     public Align Align { get; init; } = Align.BottomLeft;
@@ -103,7 +103,7 @@ public sealed class Instance
 public sealed class Label
 {
     public required Point Position { get; set; }
-    public double Size { get; init; } = 1.778;
+    public double Size { get; set; } = 1.778;
     public int Layer { get; init; } = 95;
     public Rotation Rotation { get; set; }
     public Align Align { get; init; } = Align.BottomLeft;
@@ -116,6 +116,12 @@ public sealed class Label
 }
 
 public sealed record PinRef(string Part, string Gate, string Pin);
+
+/// <summary>A net class of the schematic (Eagle's &lt;classes&gt;); nets refer to it by number.</summary>
+public sealed record NetClass(int Number, string Name)
+{
+    public override string ToString() => $"{Number} {Name}";
+}
 
 /// <summary>A net or a bus on one sheet. Wires with the same net name on other sheets are the same signal.</summary>
 public sealed class Net

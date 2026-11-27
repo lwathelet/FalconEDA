@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using FalconEDA.App.Services;
 using FalconEDA.App.ViewModels;
 using FalconEDA.Commands;
 using FalconEDA.Core;
@@ -22,6 +23,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         EditorView.CursorMoved += p => ViewModel?.UpdateCursor(p);
+        EditorView.PartCommandRequested += (command, p, radius) => { ViewModel?.RunOnPart(command, p, radius); CommandBox.Focus(); };
 
         // As in Eagle, the keyboard always goes to the command line, even after clicking in the drawing.
         Opened += (_, _) => CommandBox.Focus();
@@ -39,6 +41,11 @@ public partial class MainWindow : Window
                 vm.Editor.AddDialogRequested += async filter => await ChoosePartAsync(filter);
                 vm.Editor.ValueDialogRequested += async part => await ChooseValueAsync(part);
                 vm.Editor.RenameRequested += async request => await RenameAsync(request);
+                vm.RemoveSheetRequested += async (number, name) => await RemoveSheetAsync(number, name);
+                vm.Editor.TextRequested += async () => await AskTextAsync();
+                vm.Editor.AttributeDialogRequested += async part => await EditAttributesAsync(part);
+                vm.Editor.DescriptionDialogRequested += async () => await EditDescriptionsAsync();
+                vm.Editor.InvokeRequested += async (part, gates) => await ChooseGateAsync(part, gates);
             }
         };
 
@@ -72,6 +79,18 @@ public partial class MainWindow : Window
             && string.IsNullOrEmpty(CommandBox.Text) && !vm.Editor.Selection.IsEmpty)
         {
             vm.DeleteSelectionCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
+        // Keys assigned to commands (Options, Assign). While text is being edited on the command line,
+        // the usual editing keys stay with the text.
+        var editing = !string.IsNullOrEmpty(CommandBox.Text);
+        if (AssignDialog.KeyName(e.Key, e.KeyModifiers) is { } keyName
+            && !(editing && e.KeyModifiers == KeyModifiers.Control && e.Key is Key.C or Key.X or Key.V or Key.Z or Key.Y or Key.A)
+            && vm.Settings.KeyAssignments.FirstOrDefault(a => a.Key == keyName) is { } assigned)
+        {
+            vm.RunTextCommand.Execute(assigned.Command);
             e.Handled = true;
             return;
         }
@@ -117,7 +136,52 @@ public partial class MainWindow : Window
                 OnOpen(this, new RoutedEventArgs());
                 e.Handled = true;
                 break;
+            case Key.N:
+                OnNew(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
         }
+    }
+
+    private async void OnNew(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } vm || !await ConfirmDiscardAsync())
+            return;
+        vm.NewFile();
+        CommandBox.Focus();
+    }
+
+    /// <summary>Fills File, Open recent with the recent schematics each time it opens.</summary>
+    private void OnRecentOpened(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } vm || e.Source != RecentMenu)
+            return;
+
+        RecentMenu.Items.Clear();
+        foreach (var (path, i) in vm.Settings.RecentFiles.Select((p, i) => (p, i)))
+        {
+            var item = new MenuItem { Header = $"_{(i + 1) % 10} {path.Replace("_", "__")}" };
+            item.Click += async (_, _) => await OpenRecentAsync(path);
+            RecentMenu.Items.Add(item);
+        }
+        if (RecentMenu.Items.Count == 0)
+            RecentMenu.Items.Add(new MenuItem { Header = "(none)", IsEnabled = false });
+    }
+
+    private async Task OpenRecentAsync(string path)
+    {
+        if (ViewModel is not { } vm || !await ConfirmDiscardAsync())
+            return;
+        if (System.IO.File.Exists(path))
+        {
+            vm.OpenFile(path);
+        }
+        else
+        {
+            vm.Settings.RemoveRecent(path);
+            vm.Status = $"{path} no longer exists; removed from the recent files.";
+        }
+        CommandBox.Focus();
     }
 
     private async void OnOpen(object? sender, RoutedEventArgs e)
@@ -313,6 +377,97 @@ public partial class MainWindow : Window
         var folders = await new LibraryFoldersDialog(vm.Settings.LibraryFolders).ShowDialog<List<string>?>(this);
         if (folders is not null)
             vm.SetLibraryFolders(folders);
+        CommandBox.Focus();
+    }
+
+    /// <summary>View, Layers: the layers window; OK runs DISPLAY, so it works like the command.</summary>
+    private async void OnLayers(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } vm)
+            return;
+        var visible = await new LayersDialog(vm.Editor.Schematic.Layers).ShowDialog<List<int>?>(this);
+        if (visible is not null)
+            vm.RunTextCommand.Execute("DISPLAY " + string.Join(" ", visible));
+        CommandBox.Focus();
+    }
+
+        /// <summary>"remove" in the sheet list: asks first, since everything on the sheet goes and it cannot be undone.</summary>
+    private async Task RemoveSheetAsync(int number, string name)
+    {
+        if (ViewModel is not { } vm)
+            return;
+        var remove = await new ConfirmDialog("Remove sheet",
+            $"Remove sheet {name} with everything on it? Parts only on this sheet are removed too. This cannot be undone.",
+            "Remove").ShowDialog<bool>(this);
+        if (remove)
+            vm.RunTextCommand.Execute($"REMOVE .s{number}");
+        CommandBox.Focus();
+    }
+
+    /// <summary>TEXT without a text: asks for it, then the text follows the mouse.</summary>
+    private async Task AskTextAsync()
+    {
+        if (ViewModel is not { } vm)
+            return;
+        var answer = await new InputDialog("TEXT", "Text to place:", "").ShowDialog<InputResult?>(this);
+        if (answer is { Text.Length: > 0 })
+            vm.RunTextCommand.Execute($"TEXT '{answer.Text.Replace("'", "''")}'");
+        CommandBox.Focus();
+    }
+
+    /// <summary>ATTRIBUTE: the part's attributes to edit; OK changes them as one step to undo.</summary>
+    private async Task EditAttributesAsync(string part)
+    {
+        if (ViewModel is not { } vm || !vm.Editor.Schematic.Parts.TryGetValue(part, out var p))
+            return;
+        var fromLibrary = vm.Editor.Schematic.TechnologyAttributes(p);
+        var result = await new AttributeDialog(part, p.Attributes, fromLibrary).ShowDialog<Dictionary<string, string>?>(this);
+        if (result is not null)
+        {
+            CommandExecutor.SetAttributes(vm.Editor, part, result);
+            vm.Status = $"Attributes of {part} changed";
+        }
+        CommandBox.Focus();
+    }
+
+    /// <summary>INVOKE on a part with several gates left: which one to place.</summary>
+    /// <summary>DESCRIPTION: the schematic's and the current sheet's descriptions.</summary>
+    private async Task EditDescriptionsAsync()
+    {
+        if (ViewModel is not { } vm)
+            return;
+        var editor = vm.Editor;
+        var result = await new DescriptionDialog(editor.Schematic.Description, editor.SheetIndex + 1, editor.Sheet.Description)
+            .ShowDialog<Descriptions?>(this);
+        if (result is not null)
+        {
+            CommandExecutor.SetDescriptions(editor, result.Schematic, result.Sheet);
+            vm.Status = "Descriptions changed";
+        }
+        CommandBox.Focus();
+    }
+
+    private async Task ChooseGateAsync(string part, IReadOnlyList<string> gates)
+    {
+        if (ViewModel is not { } vm)
+            return;
+        var gate = await new ChooseDialog("INVOKE", $"Gate of {part} to place:", gates).ShowDialog<string?>(this);
+        if (gate is not null)
+            vm.RunTextCommand.Execute($"INVOKE {part} {gate}");
+        CommandBox.Focus();
+    }
+
+    /// <summary>Options, Assign: the keys that run commands.</summary>
+    private async void OnAssign(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } vm)
+            return;
+        var assignments = await new AssignDialog(vm.Settings.KeyAssignments).ShowDialog<List<KeyAssignment>?>(this);
+        if (assignments is not null)
+        {
+            vm.Settings.KeyAssignments = assignments;
+            vm.Settings.Save();
+        }
         CommandBox.Focus();
     }
 

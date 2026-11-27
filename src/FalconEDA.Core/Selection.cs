@@ -15,7 +15,10 @@ public sealed class Selection
     /// <summary>Smashed texts (name, value...) moved on their own, without their part.</summary>
     public HashSet<PlacedAttribute> Attributes { get; } = new();
 
-    public bool IsEmpty => Instances.Count == 0 && WireEnds.Count == 0 && Labels.Count == 0 && Attributes.Count == 0;
+    /// <summary>Single pins, for SHOW on a net: the pins connected to it, without the rest of their parts.</summary>
+    public HashSet<PinRef> Pins { get; } = new();
+
+    public bool IsEmpty => Instances.Count == 0 && WireEnds.Count == 0 && Labels.Count == 0 && Attributes.Count == 0 && Pins.Count == 0;
 
     public int Count => Instances.Count + Wires.Count() + Labels.Count + Attributes.Count;
 
@@ -54,6 +57,7 @@ public sealed class Selection
         WireEnds.Clear();
         Labels.Clear();
         Attributes.Clear();
+        Pins.Clear();
     }
 }
 

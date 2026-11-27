@@ -16,24 +16,32 @@
     </Design.DataContext>
 
     <Window.Styles>
-        <Style Selector="Button.tool">
-            <Setter Property="Width" Value="32" />
-            <Setter Property="Height" Value="32" />
+        <Style Selector="Button.palette">
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
             <Setter Property="Padding" Value="6" />
             <Setter Property="Margin" Value="1" />
             <Setter Property="Background" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="4" />
         </Style>
-        <Style Selector="Button.tool Path">
-            <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" />
-            <Setter Property="StrokeThickness" Value="1.6" />
-            <Setter Property="Stretch" Value="Uniform" />
+        <Style Selector="Button.palette.on /template/ ContentPresenter">
+            <Setter Property="Background" Value="#CFE0F5" />
+            <Setter Property="BorderBrush" Value="#2B6CB0" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Button.palette:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#E3ECF7" />
         </Style>
     </Window.Styles>
 
     <DockPanel>
         <Menu x:Name="MainMenu" DockPanel.Dock="Top">
             <MenuItem Header="_File">
+                <MenuItem Header="_New" InputGesture="Ctrl+N" Click="OnNew" />
                 <MenuItem Header="_Open..." InputGesture="Ctrl+O" Click="OnOpen" />
+                <MenuItem x:Name="RecentMenu" Header="Open _recent" SubmenuOpened="OnRecentOpened">
+                    <MenuItem Header="(none)" IsEnabled="False" />
+                </MenuItem>
                 <MenuItem Header="_Save" InputGesture="Ctrl+S" Command="{Binding RunTextCommand}" CommandParameter="WRITE" />
                 <MenuItem Header="Save _As..." InputGesture="Ctrl+Shift+S" Click="OnSaveAs" />
                 <Separator />
@@ -52,6 +60,12 @@
                 <MenuItem Header="_Name..." Command="{Binding RunTextCommand}" CommandParameter="NAME" />
                 <MenuItem Header="_Value..." Command="{Binding RunTextCommand}" CommandParameter="VALUE" />
                 <MenuItem Header="_Smash" Command="{Binding RunTextCommand}" CommandParameter="SMASH" />
+                <MenuItem Header="Re_position texts" Command="{Binding RunTextCommand}" CommandParameter="REPOSITION" />
+                <MenuItem Header="_Attributes..." Command="{Binding RunTextCommand}" CommandParameter="ATTRIBUTE" />
+                <MenuItem Header="_Invoke gate" Command="{Binding RunTextCommand}" CommandParameter="INVOKE" />
+                <MenuItem Header="Spli_t wire" Command="{Binding RunTextCommand}" CommandParameter="SPLIT" />
+                <MenuItem Header="Copy st_yle" Command="{Binding RunTextCommand}" CommandParameter="PAINT" />
+                <MenuItem Header="_Description..." Command="{Binding RunTextCommand}" CommandParameter="DESCRIPTION" />
                 <MenuItem Header="D_NP" Command="{Binding RunTextCommand}" CommandParameter="CHANGE DNP ON" />
                 <MenuItem Header="Populate (no DNP)" Command="{Binding RunTextCommand}" CommandParameter="CHANGE DNP OFF" />
                 <MenuItem Header="Leave out of _BOM" Command="{Binding RunTextCommand}" CommandParameter="CHANGE BOM OFF" />
@@ -68,8 +82,15 @@
                 <MenuItem Header="_Wire" Command="{Binding RunTextCommand}" CommandParameter="WIRE" />
                 <MenuItem Header="_Label" Command="{Binding RunTextCommand}" CommandParameter="LABEL" />
                 <MenuItem Header="_Junction" Command="{Binding RunTextCommand}" CommandParameter="JUNCTION" />
+                <Separator />
+                <MenuItem Header="_Text" Command="{Binding RunTextCommand}" CommandParameter="TEXT" />
+                <MenuItem Header="A_rc" Command="{Binding RunTextCommand}" CommandParameter="ARC" />
+                <MenuItem Header="_Circle" Command="{Binding RunTextCommand}" CommandParameter="CIRCLE" />
+                <MenuItem Header="_Rectangle" Command="{Binding RunTextCommand}" CommandParameter="RECT" />
+                <MenuItem Header="_Polygon" Command="{Binding RunTextCommand}" CommandParameter="POLYGON" />
             </MenuItem>
             <MenuItem Header="_Options">
+                <MenuItem Header="_Assign..." Click="OnAssign" />
                 <MenuItem Header="_Library folders..." Click="OnLibraryFolders" />
             </MenuItem>
             <MenuItem Header="_View">
@@ -77,108 +98,117 @@
                 <MenuItem Header="Zoom _in" Command="{Binding RunTextCommand}" CommandParameter="WINDOW 2" />
                 <MenuItem Header="Zoom _out" Command="{Binding RunTextCommand}" CommandParameter="WINDOW 0.5" />
                 <MenuItem Header="_Grid on/off" Command="{Binding RunTextCommand}" CommandParameter="GRID" />
+                <MenuItem Header="_Layers..." Click="OnLayers" />
                 <MenuItem Header="_Show net or part" Command="{Binding RunTextCommand}" CommandParameter="SHOW" />
             </MenuItem>
         </Menu>
 
         <!-- Main toolbar -->
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,2" Spacing="2">
-            <Button Classes="tool" ToolTip.Tip="Open (Ctrl+O)" Click="OnOpen">
-                <Path Data="M3,6 H9 L11,8 H21 V19 H3 Z" />
+            <Button Classes="palette" ToolTip.Tip="Open (Ctrl+O)" Click="OnOpen">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M2,6 H9 L11,8 H20 V19 H2 Z" Fill="#FFE8A3" Stroke="#B7791F" StrokeThickness="1.4" StrokeJoin="Round" />
+                    <Path Data="M2,19 L5,11 H23 L20,19 Z" Fill="#FFD43B" Stroke="#B7791F" StrokeThickness="1.4" StrokeJoin="Round" />
+                </Canvas>
             </Button>
-            <Button Classes="tool" ToolTip.Tip="Save (WRITE, Ctrl+S)" Command="{Binding RunTextCommand}" CommandParameter="WRITE">
-                <Path Data="M4,3 H17 L21,7 V21 H4 Z M8,3 V9 H16 V3 M7,21 V14 H18 V21" />
+            <Button Classes="palette" ToolTip.Tip="Save (WRITE, Ctrl+S)" Command="{Binding RunTextCommand}" CommandParameter="WRITE">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M3,3 H17 L21,7 V21 H3 Z" Fill="#3B6FB6" Stroke="#1F4E8C" StrokeThickness="1.3" StrokeJoin="Round" />
+                    <Path Data="M7,3 H15 V9 H7 Z" Fill="#E7F0FB" />
+                    <Path Data="M12,4.5 V7.5" Stroke="#1F4E8C" StrokeThickness="1.5" />
+                    <Path Data="M6,13 H18 V21 H6 Z" Fill="White" />
+                    <Path Data="M8,16 H16 M8,18.5 H14" Stroke="#ADB5BD" StrokeThickness="1" />
+                </Canvas>
             </Button>
-            <ComboBox ItemsSource="{Binding SheetNames}" SelectedIndex="{Binding SheetIndex}"
+            <ComboBox ItemsSource="{Binding SheetNames}" SelectedIndex="{Binding SheetChoice}"
                       ToolTip.Tip="Sheet (EDIT .s2)" MinWidth="70" VerticalAlignment="Center" Margin="4,0" />
-            <Button Classes="tool" ToolTip.Tip="Undo (Ctrl+Z)" Command="{Binding RunTextCommand}" CommandParameter="UNDO">
-                <Path Data="M8,5 L3,10 L8,15 M3,10 H15 A5,5 0 0 1 15,20 H11" />
+            <Button Classes="palette" ToolTip.Tip="Undo (Ctrl+Z)" Command="{Binding RunTextCommand}" CommandParameter="UNDO">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M5,10 H14 A5,5 0 0 1 14,20 H9" Stroke="#2B6CB0" StrokeThickness="2.2" StrokeLineCap="Round" />
+                    <Path Data="M2,10 L8,5 V15 Z" Fill="#2B6CB0" />
+                </Canvas>
             </Button>
-            <Button Classes="tool" ToolTip.Tip="Redo (Ctrl+Y)" Command="{Binding RunTextCommand}" CommandParameter="REDO">
-                <Path Data="M16,5 L21,10 L16,15 M21,10 H9 A5,5 0 0 0 9,20 H13" />
+            <Button Classes="palette" ToolTip.Tip="Redo (Ctrl+Y)" Command="{Binding RunTextCommand}" CommandParameter="REDO">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M19,10 H10 A5,5 0 0 0 10,20 H15" Stroke="#2B6CB0" StrokeThickness="2.2" StrokeLineCap="Round" />
+                    <Path Data="M22,10 L16,5 V15 Z" Fill="#2B6CB0" />
+                </Canvas>
             </Button>
-            <Button Classes="tool" ToolTip.Tip="Cut the group (CUT, Ctrl+X)" Command="{Binding RunTextCommand}" CommandParameter="CUT">
-                <Path Data="M4,18 A3,3 0 1 0 10,18 A3,3 0 1 0 4,18 M14,18 A3,3 0 1 0 20,18 A3,3 0 1 0 14,18 M9,16 L18,3 M15,16 L6,3" />
+            <Button Classes="palette" ToolTip.Tip="Fit (WINDOW FIT)" Command="{Binding RunTextCommand}" CommandParameter="WINDOW FIT">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M7,7 H17 V17 H7 Z" Fill="#E7F0FB" Stroke="#ADB5BD" StrokeThickness="1" />
+                    <Path Data="M3,9 V3 H9 M15,3 H21 V9 M21,15 V21 H15 M9,21 H3 V15" Stroke="#2B6CB0" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" />
+                </Canvas>
             </Button>
-            <Button Classes="tool" ToolTip.Tip="Copy the group (COPY, Ctrl+C)" Command="{Binding RunTextCommand}" CommandParameter="COPY">
-                <Path Data="M8,8 H20 V20 H8 Z M4,16 V4 H16" />
+            <Button Classes="palette" ToolTip.Tip="Zoom in (WINDOW 2)" Command="{Binding RunTextCommand}" CommandParameter="WINDOW 2">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M15,15 L21,21" Stroke="#495057" StrokeThickness="3" StrokeLineCap="Round" />
+                    <Path Data="M3,10 A7,7 0 1 0 17,10 A7,7 0 1 0 3,10 Z" Fill="#E7F0FB" Stroke="#2B6CB0" StrokeThickness="1.8" />
+                    <Path Data="M7,10 H13 M10,7 V13" Stroke="#2B6CB0" StrokeThickness="2" StrokeLineCap="Round" />
+                </Canvas>
             </Button>
-            <Button Classes="tool" ToolTip.Tip="Paste (PASTE, Ctrl+V)" Command="{Binding RunTextCommand}" CommandParameter="PASTE">
-                <Path Data="M7,4 H5 V21 H19 V4 H17 M8,2 H16 V6 H8 Z" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Fit (WINDOW FIT)" Command="{Binding RunTextCommand}" CommandParameter="WINDOW FIT">
-                <Path Data="M3,9 V3 H9 M15,3 H21 V9 M21,15 V21 H15 M9,21 H3 V15" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Zoom in (WINDOW 2)" Command="{Binding RunTextCommand}" CommandParameter="WINDOW 2">
-                <Path Data="M10,3 A7,7 0 1 1 10,17 A7,7 0 1 1 10,3 M15,15 L21,21 M7,10 H13 M10,7 V13" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Zoom out (WINDOW 0.5)" Command="{Binding RunTextCommand}" CommandParameter="WINDOW 0.5">
-                <Path Data="M10,3 A7,7 0 1 1 10,17 A7,7 0 1 1 10,3 M15,15 L21,21 M7,10 H13" />
+            <Button Classes="palette" ToolTip.Tip="Zoom out (WINDOW 0.5)" Command="{Binding RunTextCommand}" CommandParameter="WINDOW 0.5">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M15,15 L21,21" Stroke="#495057" StrokeThickness="3" StrokeLineCap="Round" />
+                    <Path Data="M3,10 A7,7 0 1 0 17,10 A7,7 0 1 0 3,10 Z" Fill="#E7F0FB" Stroke="#2B6CB0" StrokeThickness="1.8" />
+                    <Path Data="M7,10 H13" Stroke="#2B6CB0" StrokeThickness="2" StrokeLineCap="Round" />
+                </Canvas>
             </Button>
         </StackPanel>
 
         <!-- Parameter toolbar -->
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,4,2" Spacing="6">
-            <Button Classes="tool" ToolTip.Tip="Grid on/off (GRID)" Command="{Binding RunTextCommand}" CommandParameter="GRID">
-                <Path Data="M3,8 H21 M3,16 H21 M8,3 V21 M16,3 V21" />
+            <Button Classes="palette" ToolTip.Tip="Grid on/off (GRID)" Command="{Binding RunTextCommand}" CommandParameter="GRID">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M3,3 H21 V21 H3 Z" Fill="#F1F3F5" Stroke="#495057" StrokeThickness="1.3" />
+                    <Path Data="M3,9 H21 M3,15 H21 M9,3 V21 M15,3 V21" Stroke="#868E96" StrokeThickness="1" />
+                    <Path Data="M7.5,15 A1.5,1.5 0 1 0 10.5,15 A1.5,1.5 0 1 0 7.5,15 Z" Fill="#2F9E44" />
+                </Canvas>
             </Button>
             <TextBlock Text="Layer:" VerticalAlignment="Center" />
             <ComboBox ItemsSource="{Binding Layers}" SelectedItem="{Binding ActiveLayer}" MinWidth="160" />
+            <Button Classes="palette" ToolTip.Tip="Visible layers (DISPLAY)" Click="OnLayers">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M12,14 L22,18 L12,22 L2,18 Z" Fill="#C5DCF5" Stroke="#2B6CB0" StrokeThickness="1.2" StrokeJoin="Round" />
+                    <Path Data="M12,8 L22,12 L12,16 L2,12 Z" Fill="#B2F2BB" Stroke="#2F9E44" StrokeThickness="1.2" StrokeJoin="Round" />
+                    <Path Data="M12,2 L22,6 L12,10 L2,6 Z" Fill="#FFC9C9" Stroke="#C92A2A" StrokeThickness="1.2" StrokeJoin="Round" />
+                </Canvas>
+            </Button>
+
+            <!-- While NET or WIRE runs: bend, line style, net class and corner, as in Eagle -->
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ShowWireOptions}">
+                <ComboBox ItemsSource="{Binding Bends}" SelectedItem="{Binding SelectedBend}" ToolTip.Tip="Bend (right mouse button: next bend)" VerticalAlignment="Center">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" Spacing="6" ToolTip.Tip="{Binding Name}">
+                                <Path Data="{Binding Icon}" Stroke="#2F9E44" StrokeThickness="2.2" StrokeLineCap="Round" StrokeJoin="Round" Width="24" Height="24" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Text="Style:" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding LineStyles}" SelectedItem="{Binding SelectedLineStyle}" MinWidth="110" VerticalAlignment="Center" />
+                <TextBlock Text="Net class:" VerticalAlignment="Center" IsVisible="{Binding ShowNetClass}" />
+                <ComboBox ItemsSource="{Binding NetClasses}" SelectedItem="{Binding SelectedNetClass}" MinWidth="110" VerticalAlignment="Center" IsVisible="{Binding ShowNetClass}" />
+                <Button Classes="palette" Classes.on="{Binding MiterRound}" ToolTip.Tip="Round corner" Command="{Binding SetMiterCommand}" CommandParameter="Round">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M4,21 V13 A9,9 0 0 1 13,4 H21" Stroke="#2F9E44" StrokeThickness="2.2" StrokeLineCap="Round" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" Classes.on="{Binding MiterStraight}" ToolTip.Tip="Straight corner" Command="{Binding SetMiterCommand}" CommandParameter="Straight">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M4,21 V12 L12,4 H21" Stroke="#2F9E44" StrokeThickness="2.2" StrokeLineCap="Round" StrokeJoin="Round" />
+                    </Canvas>
+                </Button>
+                <TextBlock Text="Radius:" VerticalAlignment="Center" />
+                <TextBox Text="{Binding MiterRadiusText}" Width="60" VerticalAlignment="Center" ToolTip.Tip="Corner radius in the grid unit; 0 is a sharp corner" />
+            </StackPanel>
         </StackPanel>
 
         <!-- Status bar -->
         <Border DockPanel.Dock="Bottom" Padding="6,3">
             <TextBlock Text="{Binding Status}" />
         </Border>
-
-        <!-- Tool palette -->
-        <StackPanel DockPanel.Dock="Left" Margin="2">
-            <Button Classes="tool" ToolTip.Tip="Add a part (ADD)" Command="{Binding RunTextCommand}" CommandParameter="ADD">
-                <Path Data="M7,4 H17 V20 H7 Z M3,8 H7 M3,16 H7 M17,8 H21 M17,16 H21 M10,12 H14 M12,10 V14" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Name (NAME)" Command="{Binding RunTextCommand}" CommandParameter="NAME">
-                <Path Data="M4,19 V5 L14,19 V5 M17,19 H21" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Smash: name and value on their own (SMASH)" Command="{Binding RunTextCommand}" CommandParameter="SMASH">
-                <Path Data="M4,14 H12 V20 H4 Z M14,4 H20 M14,8 H18 M17,14 L20,11 M17,17 L20,20" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Value (VALUE)" Command="{Binding RunTextCommand}" CommandParameter="VALUE">
-                <Path Data="M3,6 H21 V18 H3 Z M7,10 L9,14 L11,10 M14,10 V14 H17" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Group: drag a rectangle (GROUP)" Command="{Binding RunTextCommand}" CommandParameter="GROUP">
-                <Path Data="M3,3 H8 M11,3 H16 M19,3 H21 V8 M21,11 V16 M21,19 V21 H16 M13,21 H8 M5,21 H3 V16 M3,13 V8 M3,5 V3" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Move (MOVE)" Command="{Binding RunTextCommand}" CommandParameter="MOVE">
-                <Path Data="M12,2 V22 M2,12 H22 M12,2 L9,5 M12,2 L15,5 M12,22 L9,19 M12,22 L15,19 M2,12 L5,9 M2,12 L5,15 M22,12 L19,9 M22,12 L19,15" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Copy an object (COPY)" Command="{Binding RunTextCommand}" CommandParameter="COPY">
-                <Path Data="M8,8 H20 V20 H8 Z M4,16 V4 H16" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Rotate (ROTATE)" Command="{Binding RunTextCommand}" CommandParameter="ROTATE">
-                <Path Data="M20,12 A8,8 0 1 1 12,4 M12,4 L9,1 M12,4 L9,7" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Mirror (MIRROR)" Command="{Binding RunTextCommand}" CommandParameter="MIRROR">
-                <Path Data="M12,2 V22 M9,6 L3,18 H9 Z M15,6 L21,18 H15 Z" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Net (NET)" Command="{Binding RunTextCommand}" CommandParameter="NET">
-                <Path Data="M3,18 H12 V6 H21" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Label (LABEL)" Command="{Binding RunTextCommand}" CommandParameter="LABEL">
-                <Path Data="M3,18 H21 M6,14 L9,6 L12,14 M7,11 H11 M14,6 V14 H18" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Junction (JUNCTION)" Command="{Binding RunTextCommand}" CommandParameter="JUNCTION">
-                <Path Data="M3,12 H21 M12,12 V21 M9,12 A3,3 0 1 0 15,12 A3,3 0 1 0 9,12" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Show a net or part (SHOW)" Command="{Binding RunTextCommand}" CommandParameter="SHOW">
-                <Path Data="M2,12 C6,5 18,5 22,12 C18,19 6,19 2,12 Z M9,12 A3,3 0 1 0 15,12 A3,3 0 1 0 9,12" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Wire (WIRE)" Command="{Binding RunTextCommand}" CommandParameter="WIRE">
-                <Path Data="M4,20 L20,4" />
-            </Button>
-            <Button Classes="tool" ToolTip.Tip="Delete (DELETE)" Command="{Binding RunTextCommand}" CommandParameter="DELETE">
-                <Path Data="M5,5 L19,19 M19,5 L5,19" />
-            </Button>
-        </StackPanel>
 
         <!-- Coordinates and command line -->
         <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" Margin="2,0,2,2">
@@ -195,6 +225,199 @@
                 </TextBox.KeyBindings>
             </TextBox>
         </Grid>
+
+        <!-- Tool palette: two columns, own coloured icons (24 x 24 drawings) -->
+        <Border DockPanel.Dock="Left" BorderBrush="#D0D0D0" BorderThickness="0,0,1,0" Padding="3,2">
+            <WrapPanel Orientation="Horizontal" Width="76">
+                <Button Classes="palette" ToolTip.Tip="Show a net or part (SHOW)" Command="{Binding RunTextCommand}" CommandParameter="SHOW">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M2,12 C6,5 18,5 22,12 C18,19 6,19 2,12 Z" Fill="#E7F0FB" Stroke="#2B6CB0" StrokeThickness="1.6" />
+                        <Path Data="M8.5,12 A3.5,3.5 0 1 0 15.5,12 A3.5,3.5 0 1 0 8.5,12 Z" Fill="#2B6CB0" />
+                        <Path Data="M11,11 A1,1 0 1 0 13,11 A1,1 0 1 0 11,11 Z" Fill="White" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Group: drag a rectangle (GROUP)" Command="{Binding RunTextCommand}" CommandParameter="GROUP">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M4,4 H20 V20 H4 Z" Fill="#E7F0FB" Stroke="#2B6CB0" StrokeThickness="1.6" StrokeDashArray="2,1.5" />
+                        <Path Data="M13,13 L20,20 M13,13 V18 M13,13 H18" Stroke="#343A40" StrokeThickness="1.8" StrokeLineCap="Round" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Move (MOVE)" Command="{Binding RunTextCommand}" CommandParameter="MOVE">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M12,3 V21 M3,12 H21" Stroke="#2B6CB0" StrokeThickness="1.8" />
+                        <Path Data="M12,2 L9,6 H15 Z M12,22 L9,18 H15 Z M2,12 L6,9 V15 Z M22,12 L18,9 V15 Z" Fill="#2B6CB0" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Copy an object, or copy the group (COPY)" Command="{Binding RunTextCommand}" CommandParameter="COPY">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M3,3 H14 V14 H3 Z" Fill="#DDE7F3" Stroke="#495057" StrokeThickness="1.4" />
+                        <Path Data="M9,9 H21 V21 H9 Z" Fill="#FFFFFF" Stroke="#2B6CB0" StrokeThickness="1.6" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Cut the group (CUT, Ctrl+X)" Command="{Binding RunTextCommand}" CommandParameter="CUT">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M8,14 L17,2 M16,14 L7,2" Stroke="#868E96" StrokeThickness="1.8" StrokeLineCap="Round" />
+                        <Path Data="M3,18 A3.5,3.5 0 1 0 10,18 A3.5,3.5 0 1 0 3,18 Z M14,18 A3.5,3.5 0 1 0 21,18 A3.5,3.5 0 1 0 14,18 Z" Fill="#FFE3E3" Stroke="#C92A2A" StrokeThickness="1.8" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Paste (PASTE, Ctrl+V)" Command="{Binding RunTextCommand}" CommandParameter="PASTE">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M4,4 H20 V22 H4 Z" Fill="#E9C46A" Stroke="#9C6B1F" StrokeThickness="1.4" StrokeJoin="Round" />
+                        <Path Data="M7,7 H17 V20 H7 Z" Fill="White" />
+                        <Path Data="M8,2 H16 V6 H8 Z" Fill="#495057" />
+                        <Path Data="M9,11 H15 M9,14 H15 M9,17 H13" Stroke="#ADB5BD" StrokeThickness="1" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Rotate (ROTATE)" Command="{Binding RunTextCommand}" CommandParameter="ROTATE">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M19,13 A7,7 0 1 1 12,6" Stroke="#2B6CB0" StrokeThickness="2" StrokeLineCap="Round" />
+                        <Path Data="M11,2 L16,6 L11,10 Z" Fill="#2B6CB0" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Mirror (MIRROR)" Command="{Binding RunTextCommand}" CommandParameter="MIRROR">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M12,2 V22" Stroke="#868E96" StrokeThickness="1.4" StrokeDashArray="2,1.5" />
+                        <Path Data="M10,5 L3,19 H10 Z" Fill="#2B6CB0" />
+                        <Path Data="M14,5 L21,19 H14 Z" Fill="#E7F0FB" Stroke="#2B6CB0" StrokeThickness="1.4" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Delete (DELETE)" Command="{Binding RunTextCommand}" CommandParameter="DELETE">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M5,7 H19 L17.5,21 H6.5 Z" Fill="#FFE3E3" Stroke="#C92A2A" StrokeThickness="1.5" StrokeJoin="Round" />
+                        <Path Data="M3,7 H21 M9,7 V4 H15 V7 M10,11 V17 M14,11 V17" Stroke="#C92A2A" StrokeThickness="1.5" StrokeLineCap="Round" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Copy style: pick an object, then click others (PAINT)" Command="{Binding RunTextCommand}" CommandParameter="PAINT">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M4,3 H17 V9 H4 Z" Fill="#FFD43B" Stroke="#B7791F" StrokeThickness="1.4" StrokeJoin="Round" />
+                        <Path Data="M17,6 H20 V12 H11 V15" Stroke="#495057" StrokeThickness="1.6" StrokeJoin="Round" />
+                        <Path Data="M9.5,15 H12.5 V22 H9.5 Z" Fill="#8B5A2B" Stroke="#5C3A1A" StrokeThickness="1" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Add a part (ADD)" Command="{Binding RunTextCommand}" CommandParameter="ADD">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M6,4 H16 V20 H6 Z" Fill="#FFE3E3" Stroke="#C92A2A" StrokeThickness="1.5" />
+                        <Path Data="M2,8 H6 M2,16 H6 M16,8 H19 M16,16 H19" Stroke="#C92A2A" StrokeThickness="1.4" />
+                        <Path Data="M14,19 A5,5 0 1 0 24,19 A5,5 0 1 0 14,19 Z" Fill="#2F9E44" />
+                        <Path Data="M19,16.5 V21.5 M16.5,19 H21.5" Stroke="White" StrokeThickness="1.6" StrokeLineCap="Round" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Invoke: place another gate of a part (INVOKE)" Command="{Binding RunTextCommand}" CommandParameter="INVOKE">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M2,4 H11 V13 H2 Z" Fill="#FFE3E3" Stroke="#C92A2A" StrokeThickness="1.4" />
+                        <Path Data="M13,11 H22 V20 H13 Z" Fill="White" Stroke="#C92A2A" StrokeThickness="1.4" StrokeDashArray="2,1.5" />
+                        <Path Data="M8,16 Q8,19 12,19" Stroke="#2B6CB0" StrokeThickness="1.6" StrokeLineCap="Round" />
+                        <Path Data="M10,17 L13,19 L10,21 Z" Fill="#2B6CB0" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Name a part or net (NAME)" Command="{Binding RunTextCommand}" CommandParameter="NAME">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M2,5 H22 V19 H2 Z" Fill="#F1F3F5" Stroke="#495057" StrokeThickness="1.3" />
+                        <Path Data="M6,16 V8 L12,16 V8" Stroke="#2B6CB0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" />
+                        <Path Data="M15,16 H19" Stroke="#2B6CB0" StrokeThickness="1.8" StrokeLineCap="Round" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Value (VALUE)" Command="{Binding RunTextCommand}" CommandParameter="VALUE">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M2,5 H22 V19 H2 Z" Fill="#F1F3F5" Stroke="#495057" StrokeThickness="1.3" />
+                        <Path Data="M5,8 L8,16 L11,8" Stroke="#C92A2A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" />
+                        <Path Data="M14,8 V16 H19" Stroke="#C92A2A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Smash: name and value on their own (SMASH)" Command="{Binding RunTextCommand}" CommandParameter="SMASH">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M3,15 H12 V21 H3 Z" Fill="#FFE8CC" Stroke="#C92A2A" StrokeThickness="1.4" />
+                        <Path Data="M13,3 H21 M13,7 H18" Stroke="#495057" StrokeThickness="1.8" StrokeLineCap="Round" />
+                        <Path Data="M9,13 L14,9 M14,9 H11 M14,9 V12" Stroke="#E8590C" StrokeThickness="1.6" StrokeLineCap="Round" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Reposition: put name and value back in place (REPOSITION)" Command="{Binding RunTextCommand}" CommandParameter="REPOSITION">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M3,13 H13 V21 H3 Z" Fill="#FFE8CC" Stroke="#C92A2A" StrokeThickness="1.4" />
+                        <Path Data="M3,10 H11 M3,6.5 H8" Stroke="#495057" StrokeThickness="1.8" StrokeLineCap="Round" />
+                        <Path Data="M21,8 A6,6 0 1 0 15,14" Stroke="#2B6CB0" StrokeThickness="1.6" StrokeLineCap="Round" />
+                        <Path Data="M19,4 L22,8.5 L17,9 Z" Fill="#2B6CB0" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Attributes of a part (ATTRIBUTE)" Command="{Binding RunTextCommand}" CommandParameter="ATTRIBUTE">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M3,5 L12,5 L21,14 L13,22 L3,12 Z" Fill="#FFF3BF" Stroke="#B7791F" StrokeThickness="1.4" StrokeJoin="Round" />
+                        <Path Data="M6,8.5 A1.5,1.5 0 1 0 9,8.5 A1.5,1.5 0 1 0 6,8.5 Z" Fill="#B7791F" />
+                        <Path Data="M11,14 H16 M12,17 H15" Stroke="#495057" StrokeThickness="1.3" StrokeLineCap="Round" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Split: bend a wire (SPLIT)" Command="{Binding RunTextCommand}" CommandParameter="SPLIT">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M2,18 L11,9 L22,18" Stroke="#2F9E44" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" />
+                        <Path Data="M2,18 H22" Stroke="#868E96" StrokeThickness="1.2" StrokeDashArray="2,1.5" />
+                        <Path Data="M9,9 A2,2 0 1 0 13,9 A2,2 0 1 0 9,9 Z" Fill="White" Stroke="#2B6CB0" StrokeThickness="1.4" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Net (NET)" Command="{Binding RunTextCommand}" CommandParameter="NET">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M3,18 H12 V6 H21" Stroke="#2F9E44" StrokeThickness="2.2" StrokeLineCap="Round" StrokeJoin="Round" />
+                        <Path Data="M10,18 A2,2 0 1 0 14,18 A2,2 0 1 0 10,18 Z" Fill="#2F9E44" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Junction (JUNCTION)" Command="{Binding RunTextCommand}" CommandParameter="JUNCTION">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M2,10 H22 M12,10 V22" Stroke="#2F9E44" StrokeThickness="2" StrokeLineCap="Round" />
+                        <Path Data="M8,10 A4,4 0 1 0 16,10 A4,4 0 1 0 8,10 Z" Fill="#2F9E44" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Label a net (LABEL)" Command="{Binding RunTextCommand}" CommandParameter="LABEL">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M2,19 H22" Stroke="#2F9E44" StrokeThickness="2" StrokeLineCap="Round" />
+                        <Path Data="M4,15 L7.5,5 L11,15 M5.3,11.5 H9.7" Stroke="#495057" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" />
+                        <Path Data="M14,5 V15 H19" Stroke="#495057" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" />
+                    </Canvas>
+                </Button>
+                <Border Width="38" Height="38" />
+
+                <Button Classes="palette" ToolTip.Tip="Line (WIRE)" Command="{Binding RunTextCommand}" CommandParameter="WIRE">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M4,20 L20,4" Stroke="#495057" StrokeThickness="2.2" StrokeLineCap="Round" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Text (TEXT)" Command="{Binding RunTextCommand}" CommandParameter="TEXT">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M5,6 V4 H19 V6 M12,4 V20 M9,20 H15" Stroke="#495057" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Arc: start, end, then bend (ARC)" Command="{Binding RunTextCommand}" CommandParameter="ARC">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M3,19 A10,10 0 0 1 21,19" Stroke="#495057" StrokeThickness="2.2" StrokeLineCap="Round" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Polygon: click the corners, double-click to close (POLYGON)" Command="{Binding RunTextCommand}" CommandParameter="POLYGON">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M12,3 L21,10 L17.5,21 H6.5 L3,10 Z" Fill="#DDE7F3" Stroke="#2B6CB0" StrokeThickness="1.6" StrokeJoin="Round" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Circle: centre, then radius (CIRCLE)" Command="{Binding RunTextCommand}" CommandParameter="CIRCLE">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M3,12 A9,9 0 1 0 21,12 A9,9 0 1 0 3,12 Z" Stroke="#495057" StrokeThickness="2" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Rectangle: two corners (RECT)" Command="{Binding RunTextCommand}" CommandParameter="RECT">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M4,6 H20 V18 H4 Z" Fill="#DDE7F3" Stroke="#2B6CB0" StrokeThickness="1.6" />
+                    </Canvas>
+                </Button>
+            </WrapPanel>
+        </Border>
 
         <controls:EditorCanvas x:Name="EditorView" Editor="{Binding Editor}" />
     </DockPanel>

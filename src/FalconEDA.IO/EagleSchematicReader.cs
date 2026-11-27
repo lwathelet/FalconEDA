@@ -32,6 +32,7 @@ public static class EagleSchematicReader
         var schematicElement = drawing.Element("schematic") ?? throw new InvalidDataException("Not an Eagle schematic: no <schematic> element.");
 
         var schematic = new Schematic();
+        schematic.Description = (string?)schematicElement.Element("description") ?? "";
         schematic.Layers.AddRange(ReadLayers(drawing));
         if (schematic.Layers.Count == 0)
             schematic.Layers.AddRange(Schematic.DefaultLayers());
@@ -44,6 +45,14 @@ public static class EagleSchematicReader
 
         foreach (var attribute in schematicElement.Element("attributes")?.Elements("attribute") ?? [])
             schematic.Attributes[Str(attribute, "name")] = Str(attribute, "value");
+
+        var classes = (schematicElement.Element("classes")?.Elements("class") ?? [])
+            .Select(c => new NetClass(Int(c, "number"), Str(c, "name"))).ToList();
+        if (classes.Count > 0)
+        {
+            schematic.NetClasses.Clear();
+            schematic.NetClasses.AddRange(classes.OrderBy(c => c.Number));
+        }
 
         foreach (var element in schematicElement.Element("parts")?.Elements("part") ?? [])
         {
@@ -80,6 +89,7 @@ public static class EagleSchematicReader
             Number = Int(layer, "number"),
             Name = Str(layer, "name"),
             Color = Int(layer, "color", 7),
+            Fill = Int(layer, "fill", 1),
             Visible = Bool(layer, "visible", true),
         });
 
@@ -146,6 +156,8 @@ public static class EagleSchematicReader
 
     private static void ReadSheet(XElement element, Sheet sheet)
     {
+        sheet.Source = element;
+        sheet.Description = (string?)element.Element("description") ?? "";
         if (element.Element("plain") is { } plain)
             ReadGraphics(plain, sheet.Plain);
 
@@ -218,7 +230,7 @@ public static class EagleSchematicReader
         graphics.Wires.AddRange(element.Elements("wire").Select(ReadWire));
 
         foreach (var c in element.Elements("circle"))
-            graphics.Circles.Add(new Circle { Center = Pt(c, "x", "y"), Radius = Dbl(c, "radius"), Width = Dbl(c, "width"), Layer = Int(c, "layer") });
+            graphics.Circles.Add(new Circle { Center = Pt(c, "x", "y"), Radius = Dbl(c, "radius"), Width = Dbl(c, "width"), Layer = Int(c, "layer"), Source = c });
 
         foreach (var p in element.Elements("polygon"))
         {
@@ -227,6 +239,7 @@ public static class EagleSchematicReader
                 Vertices = p.Elements("vertex").Select(v => Pt(v, "x", "y")).ToList(),
                 Width = Dbl(p, "width"),
                 Layer = Int(p, "layer"),
+                Source = p,
             });
         }
 
@@ -240,6 +253,7 @@ public static class EagleSchematicReader
                 Max = new Point(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)),
                 Layer = Int(r, "layer"),
                 Rotation = Rotation.Parse((string?)r.Attribute("rot")),
+                Source = r,
             });
         }
 
@@ -253,6 +267,7 @@ public static class EagleSchematicReader
                 Layer = Int(t, "layer"),
                 Rotation = Rotation.Parse((string?)t.Attribute("rot")),
                 Align = Align.Parse((string?)t.Attribute("align")),
+                Source = t,
             });
         }
 
@@ -301,6 +316,15 @@ public static class EagleSchematicReader
             "pad" => PinVisible.Pad,
             "pin" => PinVisible.Pin,
             _ => PinVisible.Both,
+        },
+        Direction = Str(p, "direction", "io"),
+        SwapLevel = Int(p, "swaplevel"),
+        Function = Str(p, "function", "none") switch
+        {
+            "dot" => PinFunction.Dot,
+            "clk" => PinFunction.Clock,
+            "dotclk" => PinFunction.DotClock,
+            _ => PinFunction.None,
         },
     };
 

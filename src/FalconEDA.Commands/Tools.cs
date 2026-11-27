@@ -21,45 +21,48 @@ public interface ITool
 
     /// <summary>Right mouse button; MOVE uses it to rotate what it carries, as in Eagle.</summary>
     void RightClick(Point p) { }
+
+    /// <summary>Junction dots to show at the mouse while the tool runs (JUNCTION).</summary>
+    IReadOnlyList<Point> PreviewJunctions => Array.Empty<Point>();
+
+    /// <summary>Shapes to draw at the mouse while the tool runs (a circle or text being placed).</summary>
+    Graphics? PreviewShapes => null;
 }
 
-/// <summary>Draws a polyline click by click. Used by NET and WIRE.</summary>
+/// <summary>
+/// Draws a net or wire click by click, bending between clicks as set by <see cref="Editor.Bend"/>,
+/// with the editor's corner radius and line style. The right mouse button steps to the next bend.
+/// Used by NET and WIRE.
+/// </summary>
 public sealed class PolylineTool : ITool
 {
     private readonly Editor _editor;
     private readonly int _layer;
     private readonly double _width;
-    private readonly Action<IReadOnlyList<Point>> _commit;
+    private readonly Action<IReadOnlyList<Wire>> _commit;
     private readonly bool _endOnNet;
-    private readonly List<Point> _points = new();
+    private readonly List<Wire> _wires = new();
+    private Point? _last;
     private Point _cursor;
 
     public PolylineTool(Editor editor, string name, int layer, double width,
-        Action<IReadOnlyList<Point>> commit, bool endOnNet)
+        Action<IReadOnlyList<Wire>> commit, bool endOnNet)
     {
         _editor = editor;
         _layer = layer;
         _width = width;
         _commit = commit;
         _endOnNet = endOnNet;
-        Prompt = $"{name}: left-click to start, click to bend, double-click to end. Esc cancels.";
+        Prompt = $"{name}: left-click to start, click to bend, double-click to end. Right-click changes the bend. Esc cancels.";
     }
 
     public string Prompt { get; }
     public bool SnapToGrid => true;
 
-    public IReadOnlyList<Wire> Preview
-    {
-        get
-        {
-            var preview = new List<Wire>();
-            for (var i = 1; i < _points.Count; i++)
-                preview.Add(Segment(_points[i - 1], _points[i]));
-            if (_points.Count > 0)
-                preview.Add(Segment(_points[^1], _cursor));
-            return preview;
-        }
-    }
+    /// <summary>True for NET, which has a net class; false for WIRE.</summary>
+    public bool IsNet => _endOnNet;
+
+    public IReadOnlyList<Wire> Preview => _last is { } last ? [.. _wires, .. Route(last, _cursor)] : _wires;
 
     public void Click(Point p, double pickRadius, int clickCount)
     {
@@ -69,11 +72,12 @@ public sealed class PolylineTool : ITool
             return;
         }
 
-        if (_points.Count == 0 || !GeometryMath.SamePoint(_points[^1], p))
-            _points.Add(p);
+        if (_last is { } last)
+            _wires.AddRange(Route(last, p));
+        _last = p;
 
         // Like Eagle, a net ends by itself when it lands on another net or on a pin.
-        if (_endOnNet && _points.Count >= 2 && (_editor.Sheet.Nets.Any(n => n.Touches(p)) || _editor.Sheet.PinsAt(p).Any()))
+        if (_endOnNet && _wires.Count > 0 && (_editor.Sheet.Nets.Any(n => n.Touches(p)) || _editor.Sheet.PinsAt(p).Any()))
             Finish();
 
         _editor.NotifyChanged();
@@ -81,11 +85,18 @@ public sealed class PolylineTool : ITool
 
     public void Move(Point p) => _cursor = p;
 
+    public void RightClick(Point p)
+    {
+        _editor.Bend = WireRouting.Next(_editor.Bend);
+        _editor.NotifyChanged();
+    }
+
     public void Cancel()
     {
-        if (_points.Count > 0)
+        if (_last is not null)
         {
-            _points.Clear();
+            _wires.Clear();
+            _last = null;
             _editor.NotifyChanged();
         }
         else
@@ -96,13 +107,19 @@ public sealed class PolylineTool : ITool
 
     private void Finish()
     {
-        if (_points.Count >= 2)
-            _commit(_points.ToList());
-        _points.Clear();
+        if (_wires.Count > 0)
+            _commit(_wires.ToList());
+        _wires.Clear();
+        _last = null;
         _editor.NotifyChanged();
     }
 
-    private Wire Segment(Point from, Point to) => new() { From = from, To = to, Width = _width, Layer = _layer };
+    private IEnumerable<Wire> Route(Point from, Point to) =>
+        WireRouting.Route(from, to, _editor.Bend, _editor.MiterRadius, _editor.Miter).Select(piece => new Wire
+        {
+            From = piece.From, To = piece.To, Curve = piece.Curve,
+            Width = _width, Layer = _layer, Style = _editor.LineStyle,
+        });
 }
 
 public sealed class DeleteTool : ITool
@@ -117,11 +134,27 @@ public sealed class DeleteTool : ITool
 
     public void Click(Point p, double pickRadius, int clickCount)
     {
-        if (_editor.Sheet.FindNearest(p, pickRadius) is not { } wire)
+        if (_editor.Sheet.FindNearest(p, pickRadius) is { } wire)
+        {
+            _editor.Checkpoint();
+            _editor.Sheet.Delete(wire);
+        }
+        else if (_editor.Sheet.PlainShapeAt(p, pickRadius) is { } shape)
+        {
+            _editor.Checkpoint();
+            _editor.Sheet.DeleteShape(shape);
+        }
+        else if (_editor.Sheet.InstanceAt(p, pickRadius) is { } instance)
+        {
+            var part = new Selection();
+            part.Instances.Add(instance);
+            _editor.Checkpoint();
+            _editor.Sheet.Delete(part);
+        }
+        else
+        {
             return;
-
-        _editor.Checkpoint();
-        _editor.Sheet.Delete(wire);
+        }
         _editor.NotifyChanged();
     }
 

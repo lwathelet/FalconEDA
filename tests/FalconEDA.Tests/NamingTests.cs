@@ -124,7 +124,10 @@ public class NamingTests
 
         Assert.Contains("VCC: 1 pin(s) R1.2", message);
         Assert.Single(_editor.Highlight.Wires);
-        Assert.Contains(_editor.Sheet.Instances[0], _editor.Highlight.Instances);
+
+        // The pin on the net lights up, not the whole part.
+        Assert.Equal(new PinRef("R1", "G$1", "2"), Assert.Single(_editor.Highlight.Pins));
+        Assert.Empty(_editor.Highlight.Instances);
 
         Run("GRID MM 1;");
         Assert.True(_editor.Highlight.IsEmpty);

@@ -19,6 +19,23 @@ public sealed class Editor
     public GridSettings Grid { get; } = new();
     public int ActiveLayer { get; set; } = Sheet.NetLayer;
 
+    /// <summary>How NET and WIRE bend between clicks; the right mouse button steps through the bends.</summary>
+    public WireBend Bend { get; set; } = WireBend.HorizontalThenVertical;
+
+    /// <summary>Line style of new nets and wires: continuous, longdash, shortdash or dashdot.</summary>
+    public string LineStyle { get; set; } = "continuous";
+
+    /// <summary>Net class of new nets.</summary>
+    public int NetClass { get; set; }
+
+    /// <summary>Corner radius in mm for the bends with a corner; 0 is a sharp corner.</summary>
+    public double MiterRadius { get; set; }
+
+    public MiterStyle Miter { get; set; } = MiterStyle.Round;
+
+    /// <summary>Line styles Eagle knows.</summary>
+    public static IReadOnlyList<string> LineStyles { get; } = ["continuous", "longdash", "shortdash", "dashdot"];
+
     /// <summary>The interactive tool waiting for mouse clicks, if any.</summary>
     public ITool? Tool { get; private set; }
 
@@ -51,6 +68,26 @@ public sealed class Editor
     public event Action<string>? ValueDialogRequested;
 
     public void RequestValueDialog(string part) => ValueDialogRequested?.Invoke(part);
+
+    /// <summary>Raised by TEXT without a text: the app asks for it and runs TEXT 'text'.</summary>
+    public event Action? TextRequested;
+
+    public void RequestText() => TextRequested?.Invoke();
+
+    /// <summary>Raised by INVOKE when a part has several gates left: the app asks which one and runs INVOKE part gate.</summary>
+    public event Action<string, IReadOnlyList<string>>? InvokeRequested;
+
+    public void RequestInvoke(string part, IReadOnlyList<string> gates) => InvokeRequested?.Invoke(part, gates);
+
+    /// <summary>Raised by ATTRIBUTE for a part: the app shows the part's attributes to edit.</summary>
+    public event Action<string>? AttributeDialogRequested;
+
+    public void RequestAttributeDialog(string part) => AttributeDialogRequested?.Invoke(part);
+
+    /// <summary>Raised by DESCRIPTION without a text: the app shows the descriptions to edit.</summary>
+    public event Action? DescriptionDialogRequested;
+
+    public void RequestDescriptionDialog() => DescriptionDialogRequested?.Invoke();
 
     /// <summary>Raised when the drawing, grid or tool changes.</summary>
     public event Action? Changed;
@@ -91,6 +128,40 @@ public sealed class Editor
         SheetIndex = index;
         NotifyChanged();
         RequestZoom(null);
+    }
+
+    /// <summary>Adds an empty sheet at the end and shows it.</summary>
+    public void AddSheet()
+    {
+        Schematic.AddSheet().Modified = true;
+        ForgetUndo();
+        ShowSheet(Schematic.Sheets.Count - 1);
+    }
+
+    /// <summary>Removes a sheet and the parts only on it, then shows the sheet before it.</summary>
+    public void RemoveSheet(int index)
+    {
+        if (index < 0 || index >= Schematic.Sheets.Count)
+            throw new CommandException($"There is no sheet {index + 1}; this schematic has {Schematic.Sheets.Count}.");
+        if (Schematic.Sheets.Count == 1)
+            throw new CommandException("The last sheet cannot be removed.");
+
+        Tool?.Cancel();
+        Tool = null;
+        Selection.Clear();
+        Highlight.Clear();
+        Schematic.RemoveSheet(index);
+        ForgetUndo();
+        SheetIndex = Math.Clamp(index <= SheetIndex ? SheetIndex - 1 : SheetIndex, 0, Schematic.Sheets.Count - 1);
+        NotifyChanged();
+        RequestZoom(null);
+    }
+
+    // Undo steps refer to sheets by number, which adding or removing a sheet changes.
+    private void ForgetUndo()
+    {
+        _undo.Clear();
+        _redo.Clear();
     }
 
     public void SetTool(ITool? tool)

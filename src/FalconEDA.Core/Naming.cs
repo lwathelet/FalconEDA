@@ -171,6 +171,17 @@ public sealed partial class Sheet
         Modified = true;
     }
 
+    /// <summary>The line of a pin on the sheet, from where it connects to where it meets its symbol.</summary>
+    public Wire? PinLine(PinRef pinRef)
+    {
+        var instance = Instances.FirstOrDefault(i => i.Part == pinRef.Part && i.Gate == pinRef.Gate);
+        if (instance is null || _owner.Resolve(instance)?.Symbol is not { } symbol
+            || symbol.Pins.FirstOrDefault(p => p.Name == pinRef.Pin) is not { } pin)
+            return null;
+        var end = pin.Position + Point.Direction(pin.Rotation.Angle) * pin.LengthMm;
+        return new Wire { From = instance.Transform.Apply(pin.Position), To = instance.Transform.Apply(end), Width = 0.1524, Layer = SymbolLayer };
+    }
+
     /// <summary>The label or smashed text (name, value...) under <paramref name="p"/>.</summary>
     public object? TextAt(Point p, double radius) =>
         SheetView.Build(_owner, _owner.Sheets.IndexOf(this)).TextOwnerAt(p, radius);
