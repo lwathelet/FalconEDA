@@ -70,7 +70,10 @@ public partial class MainViewModel : ViewModelBase
     private string _miterRadiusText = "0";
 
     /// <summary>The bends of NET and WIRE with a small drawing of each, in Eagle's order (SET WIRE_BEND).</summary>
-    public IReadOnlyList<BendOption> Bends { get; } =
+    public IReadOnlyList<BendOption> Bends => BendList;
+
+    /// <summary>The bends with their drawings, shared with the board editor.</summary>
+    public static IReadOnlyList<BendOption> BendList { get; } =
     [
         new(WireBend.HorizontalThenVertical, "M3,20 H19 V4", "Horizontal, then vertical"),
         new(WireBend.StraightThen45, "M2,20 H8 L20,8", "Straight, then 45°"),

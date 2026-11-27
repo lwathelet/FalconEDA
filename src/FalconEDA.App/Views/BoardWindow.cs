@@ -5,7 +5,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
+using Avalonia.Styling;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -26,18 +27,95 @@ public sealed class BoardWindow : Window
     private static readonly int[] TopLayers = [1, 17, 18, 19, 20, 21, 23, 25, 27, 29, 31, 39, 41, 44, 45, 46, 47, 48, 51];
     private static readonly int[] BottomLayers = [16, 17, 18, 19, 20, 22, 24, 26, 28, 30, 32, 40, 42, 44, 45, 46, 47, 48, 52];
 
+    // The tool icons: own drawings on 24 x 24, as in the schematic's palette.
+    private sealed record Part(string Data, string? Fill = null, string? Stroke = null, double Thickness = 1.5, string? Dash = null);
+
+    private static readonly Part[] SaveIcon =
+    [
+        new("M3,3 H17 L21,7 V21 H3 Z", "#3B6FB6", "#1F4E8C", 1.3), new("M7,3 H15 V9 H7 Z", "#E7F0FB"),
+        new("M12,4.5 V7.5", null, "#1F4E8C"), new("M6,13 H18 V21 H6 Z", "White"), new("M8,16 H16 M8,18.5 H14", null, "#ADB5BD", 1),
+    ];
+    private static readonly Part[] UndoIcon = [new("M5,10 H14 A5,5 0 0 1 14,20 H9", null, "#2B6CB0", 2.2), new("M2,10 L8,5 V15 Z", "#2B6CB0")];
+    private static readonly Part[] RedoIcon = [new("M19,10 H10 A5,5 0 0 0 10,20 H15", null, "#2B6CB0", 2.2), new("M22,10 L16,5 V15 Z", "#2B6CB0")];
+    private static readonly Part[] FitIcon =
+    [
+        new("M7,7 H17 V17 H7 Z", "#E7F0FB", "#ADB5BD", 1),
+        new("M3,9 V3 H9 M15,3 H21 V9 M21,15 V21 H15 M9,21 H3 V15", null, "#2B6CB0", 2),
+    ];
+    private static readonly Part[] ZoomInIcon =
+    [
+        new("M15,15 L21,21", null, "#495057", 3), new("M3,10 A7,7 0 1 0 17,10 A7,7 0 1 0 3,10 Z", "#E7F0FB", "#2B6CB0", 1.8),
+        new("M7,10 H13 M10,7 V13", null, "#2B6CB0", 2),
+    ];
+    private static readonly Part[] ZoomOutIcon =
+    [
+        new("M15,15 L21,21", null, "#495057", 3), new("M3,10 A7,7 0 1 0 17,10 A7,7 0 1 0 3,10 Z", "#E7F0FB", "#2B6CB0", 1.8),
+        new("M7,10 H13", null, "#2B6CB0", 2),
+    ];
+    private static readonly Part[] LayersIcon =
+    [
+        new("M12,14 L22,18 L12,22 L2,18 Z", "#C5DCF5", "#2B6CB0", 1.2), new("M12,8 L22,12 L12,16 L2,12 Z", "#B2F2BB", "#2F9E44", 1.2),
+        new("M12,2 L22,6 L12,10 L2,6 Z", "#FFC9C9", "#C92A2A", 1.2),
+    ];
+    private static readonly Part[] TopIcon =
+    [
+        new("M12,12 L22,16 L12,20 L2,16 Z", "#F1F3F5", "#ADB5BD", 1.2), new("M12,4 L22,8 L12,12 L2,8 Z", "#FFC9C9", "#C92A2A", 1.4),
+    ];
+    private static readonly Part[] BottomIcon =
+    [
+        new("M12,12 L22,16 L12,20 L2,16 Z", "#C5DCF5", "#2B6CB0", 1.4), new("M12,4 L22,8 L12,12 L2,8 Z", "#F8F9FA", "#ADB5BD", 1.2, "2,1.5"),
+    ];
+    private static readonly Part[] BothIcon =
+    [
+        new("M12,12 L22,16 L12,20 L2,16 Z", "#C5DCF5", "#2B6CB0", 1.4), new("M12,4 L22,8 L12,12 L2,8 Z", "#FFC9C9", "#C92A2A", 1.4),
+    ];
+    private static readonly Part[] ShowIcon =
+    [
+        new("M2,12 C6,5 18,5 22,12 C18,19 6,19 2,12 Z", "#E7F0FB", "#2B6CB0", 1.6), new("M8.5,12 A3.5,3.5 0 1 0 15.5,12 A3.5,3.5 0 1 0 8.5,12 Z", "#2B6CB0"),
+        new("M11,11 A1,1 0 1 0 13,11 A1,1 0 1 0 11,11 Z", "White"),
+    ];
+    private static readonly Part[] MoveIcon =
+    [
+        new("M12,3 V21 M3,12 H21", null, "#2B6CB0", 1.8), new("M12,2 L9,6 H15 Z M12,22 L9,18 H15 Z M2,12 L6,9 V15 Z M22,12 L18,9 V15 Z", "#2B6CB0"),
+    ];
+    private static readonly Part[] RotateIcon = [new("M19,13 A7,7 0 1 1 12,6", null, "#2B6CB0", 2), new("M11,2 L16,6 L11,10 Z", "#2B6CB0")];
+    private static readonly Part[] MirrorIcon =
+    [
+        new("M12,2 V22", null, "#868E96", 1.4, "2,1.5"), new("M10,5 L3,19 H10 Z", "#C92A2A"), new("M14,5 L21,19 H14 Z", "#C5DCF5", "#2B6CB0", 1.4),
+    ];
+    private static readonly Part[] DeleteIcon =
+    [
+        new("M5,7 H19 L17.5,21 H6.5 Z", "#FFE3E3", "#C92A2A", 1.5), new("M3,7 H21 M9,7 V4 H15 V7 M10,11 V17 M14,11 V17", null, "#C92A2A", 1.5),
+    ];
+    private static readonly Part[] RouteIcon =
+    [
+        new("M4,19 H11 L19,11 V6", null, "#C92A2A", 2.8), new("M1,16 H7 V22 H1 Z", "#C92A2A"),
+        new("M19,1 V9 M15,5 H23", null, "#343A40", 1.2),
+    ];
+    private static readonly Part[] ViaIcon =
+    [
+        new("M1,12 H6 M18,12 H23", null, "#C92A2A", 2.6), new("M5,12 A7,7 0 1 0 19,12 A7,7 0 1 0 5,12 Z", "#2F9E44", "#1E6E30", 1.2),
+        new("M9,12 A3,3 0 1 0 15,12 A3,3 0 1 0 9,12 Z", "White"),
+    ];
+    private static readonly Part[] RipupIcon =
+    [
+        new("M1,17 H6 V22 H1 Z M18,17 H23 V22 H18 Z", "#C92A2A"), new("M6,19.5 H18", null, "#E0A800", 1.4, "2,1.5"),
+        new("M12,14 V3 M8,7 L12,3 L16,7", null, "#2B6CB0", 2),
+    ];
+
     private readonly BoardDocument _document;
     private readonly BoardEditor _editor;
     private readonly EditorCanvas _canvas = new();
-    private readonly TextBlock _status = new() { Margin = new Thickness(8, 4), TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _message = new() { Margin = new Thickness(8, 4), Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _cursor = new() { Margin = new Thickness(8, 4), MinWidth = 160 };
-    private readonly ComboBox _layer = new() { MinWidth = 110 };
-    private readonly TextBox _width = new() { Width = 60 };
-    private readonly TextBox _drill = new() { Width = 60 };
-    private readonly Button _undo;
-    private readonly Button _redo;
-    private readonly Dictionary<string, ToggleButton> _toolButtons = new();
+    private readonly TextBlock _status = new() { Margin = new Thickness(6, 3), TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _message = new() { Margin = new Thickness(6, 0, 6, 3), Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _cursor = new() { Margin = new Thickness(6, 3), MinWidth = 170 };
+    private readonly ComboBox _layer = new() { MinWidth = 160, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ComboBox _bend = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox _width = new() { Width = 70, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox _drill = new() { Width = 70, VerticalAlignment = VerticalAlignment.Center };
+    private readonly List<Control> _undo = new();
+    private readonly List<Control> _redo = new();
+    private readonly Dictionary<string, Button> _toolButtons = new();
     private readonly List<Layer> _layers;
     private readonly List<int> _copper;
     private IReadOnlyList<Airwire> _airwires = [];
@@ -53,62 +131,171 @@ public sealed class BoardWindow : Window
             _copper.AddRange([1, 16]);
         Width = 1300;
         Height = 860;
-
-        Button Tool(string text, string tip, Action action)
+        Styles.Add(new Style(s => s.OfType<Button>().Class("palette"))
         {
-            var button = new Button { Content = text, Padding = new Thickness(7, 4) };
+            Setters =
+            {
+                new Setter(WidthProperty, 36.0), new Setter(HeightProperty, 36.0), new Setter(PaddingProperty, new Thickness(6)),
+                new Setter(MarginProperty, new Thickness(1)), new Setter(BackgroundProperty, Brushes.Transparent),
+                new Setter(Button.CornerRadiusProperty, new CornerRadius(4)),
+            },
+        });
+        Styles.Add(new Style(s => s.OfType<Button>().Class("palette").Class("on").Template().OfType<ContentPresenter>())
+        {
+            Setters =
+            {
+                new Setter(ContentPresenter.BackgroundProperty, new SolidColorBrush(Color.Parse("#CFE0F5"))),
+                new Setter(ContentPresenter.BorderBrushProperty, new SolidColorBrush(Color.Parse("#2B6CB0"))),
+                new Setter(ContentPresenter.BorderThicknessProperty, new Thickness(1)),
+            },
+        });
+        Styles.Add(new Style(s => s.OfType<Button>().Class("palette").Class(":pointerover").Template().OfType<ContentPresenter>())
+        {
+            Setters = { new Setter(ContentPresenter.BackgroundProperty, new SolidColorBrush(Color.Parse("#E3ECF7"))) },
+        });
+        // Disabled (undo with nothing to undo): faded, without the theme's grey box.
+        Styles.Add(new Style(s => s.OfType<Button>().Class("palette").Class(":disabled").Template().OfType<ContentPresenter>())
+        {
+            Setters = { new Setter(ContentPresenter.BackgroundProperty, Brushes.Transparent), new Setter(OpacityProperty, 0.35) },
+        });
+
+        // The tools: (key, icon, tip, menu text, start); key "" is no tool (a click tells what is there).
+        var tools = new (string Key, Part[] Icon, string Tip, string Menu, Action Start)[]
+        {
+            ("", ShowIcon, "Show: click a part, track or via to see what it is", "_Show", () => _editor.Use(null)),
+            ("Move", MoveIcon, "Move a part (MOVE): click to carry it, right-click turns it, click to put it down", "_Move", _editor.StartMove),
+            ("Rotate", RotateIcon, "Rotate a part a quarter (ROTATE)", "R_otate", _editor.StartRotate),
+            ("Mirror", MirrorIcon, "Put a part on the other side of the board (MIRROR)", "M_irror", _editor.StartMirror),
+            ("Delete", DeleteIcon, "Delete a track or a via (DELETE)", "_Delete", _editor.StartDelete),
+            ("Ripup", RipupIcon, "Take a track's run back to an airwire (RIPUP)", "Rip_up", _editor.StartRipup),
+            ("Route", RouteIcon, "Route from a pad or track end (ROUTE); right-click places a via and changes side", "_Route", _editor.StartRoute),
+            ("Via", ViaIcon, "Place a via on a track (VIA)", "_Via", _editor.StartVia),
+        };
+
+        // Menu bar.
+        MenuItem Item(string header, Action action, string? gesture = null, List<Control>? into = null)
+        {
+            var item = new MenuItem { Header = header };
+            if (gesture is not null)
+                item.InputGesture = KeyGesture.Parse(gesture);
+            item.Click += (_, _) => action();
+            into?.Add(item);
+            return item;
+        }
+        MenuItem Top(string header, params Control[] items)
+        {
+            var top = new MenuItem { Header = header };
+            foreach (var item in items)
+                top.Items.Add(item);
+            return top;
+        }
+        var menu = new Menu();
+        menu.Items.Add(Top("_File",
+            Item("_Save", Save, "Ctrl+S"),
+            new Separator(),
+            Item("_Close", Close)));
+        menu.Items.Add(Top("_Edit",
+            Item("_Undo", _editor.Undo, "Ctrl+Z", _undo),
+            Item("_Redo", _editor.Redo, "Ctrl+Y", _redo),
+            new Separator(),
+            Item(tools[1].Menu, tools[1].Start), Item(tools[2].Menu, tools[2].Start), Item(tools[3].Menu, tools[3].Start),
+            Item(tools[4].Menu, tools[4].Start), Item(tools[5].Menu, tools[5].Start)));
+        menu.Items.Add(Top("_Draw", Item(tools[6].Menu, tools[6].Start), Item(tools[7].Menu, tools[7].Start)));
+        menu.Items.Add(Top("_View",
+            Item("_Fit", () => _canvas.FitAll(), "F5"),
+            Item("Zoom _in", () => _canvas.ZoomBy(2)),
+            Item("Zoom _out", () => _canvas.ZoomBy(0.5)),
+            new Separator(),
+            Item("_Top side", ShowTop),
+            Item("_Bottom side", ShowBottom),
+            Item("_All layers", ShowAll),
+            Item("_Layers...", async () => await LayersAsync()),
+            new Separator(),
+            Item(tools[0].Menu, tools[0].Start)));
+
+        Button Icon(Part[] icon, string tip, Action action)
+        {
+            var canvas = new Canvas { Width = 24, Height = 24 };
+            foreach (var part in icon)
+            {
+                var path = new Avalonia.Controls.Shapes.Path
+                {
+                    Data = Geometry.Parse(part.Data),
+                    Fill = part.Fill is null ? null : new SolidColorBrush(Color.Parse(part.Fill)),
+                    Stroke = part.Stroke is null ? null : new SolidColorBrush(Color.Parse(part.Stroke)),
+                    StrokeThickness = part.Thickness,
+                    StrokeLineCap = PenLineCap.Round,
+                    StrokeJoin = PenLineJoin.Round,
+                };
+                if (part.Dash is not null)
+                    path.StrokeDashArray = new Avalonia.Collections.AvaloniaList<double>(part.Dash.Split(',').Select(d => double.Parse(d, CultureInfo.InvariantCulture)));
+                canvas.Children.Add(path);
+            }
+            var button = new Button { Content = canvas };
+            button.Classes.Add("palette");
             ToolTip.SetTip(button, tip);
             button.Click += (_, _) => action();
             return button;
         }
-        ToggleButton Mode(string text, string tip, Action start)
-        {
-            var button = new ToggleButton { Content = text, Padding = new Thickness(7, 4) };
-            ToolTip.SetTip(button, tip);
-            button.Click += (_, _) =>
-            {
-                if (button.IsChecked == true)
-                    start();
-                else
-                    _editor.Use(null);
-            };
-            _toolButtons[text] = button;
-            return button;
-        }
-        Border Separator() => new() { Width = 1, Background = Brushes.LightGray, Margin = new Thickness(4, 2) };
+        Border Separator() => new() { Width = 1, Margin = new Thickness(6, 4), Background = new SolidColorBrush(Color.Parse("#CED4DA")) };
+        TextBlock Label(string text) => new() { Text = text, VerticalAlignment = VerticalAlignment.Center };
 
-        _undo = Tool("Undo", "Undo (Ctrl+Z)", _editor.Undo);
-        _redo = Tool("Redo", "Redo (Ctrl+Y)", _editor.Redo);
-        var toolbar = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 6) };
-        foreach (var control in new Control[]
+        // Main toolbar.
+        var undo = Icon(UndoIcon, "Undo (Ctrl+Z)", _editor.Undo);
+        var redo = Icon(RedoIcon, "Redo (Ctrl+Y)", _editor.Redo);
+        _undo.Add(undo);
+        _redo.Add(redo);
+        var main = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 2), Spacing = 2 };
+        main.Children.AddRange(
+        [
+            Icon(SaveIcon, "Save (Ctrl+S); the file it replaces is kept as .b#1", Save),
+            undo, redo,
+            Icon(FitIcon, "Fit (F5)", () => _canvas.FitAll()),
+            Icon(ZoomInIcon, "Zoom in", () => _canvas.ZoomBy(2)),
+            Icon(ZoomOutIcon, "Zoom out", () => _canvas.ZoomBy(0.5)),
+            Separator(),
+            Icon(TopIcon, "The top side's layers", ShowTop),
+            Icon(BottomIcon, "The bottom side's layers", ShowBottom),
+            Icon(BothIcon, "Every layer", ShowAll),
+        ]);
+
+        // Parameter toolbar: routing layer, width, drill and bend.
+        _bend.ItemsSource = ViewModels.MainViewModel.BendList;
+        _bend.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ViewModels.BendOption>((option, _) =>
         {
-            Tool("Save", "Save the board (Ctrl+S); the file it replaces is kept as .b#1", Save),
-            Separator(), _undo, _redo, Separator(),
-            Mode("Move", "MOVE a part: click to carry it, right-click turns it, click to put it down", _editor.StartMove),
-            Mode("Rotate", "ROTATE a part a quarter", _editor.StartRotate),
-            Mode("Mirror", "MIRROR: put a part on the other side of the board", _editor.StartMirror),
-            Separator(),
-            Mode("Route", "ROUTE from a pad or track end; right-click places a via and changes side", _editor.StartRoute),
-            Mode("Via", "VIA on a track", _editor.StartVia),
-            Mode("Delete", "DELETE a track or a via", _editor.StartDelete),
-            Mode("Ripup", "RIPUP a track's run back to an airwire", _editor.StartRipup),
-            Separator(),
-            new TextBlock { Text = "Layer", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0) }, _layer,
-            new TextBlock { Text = "Width", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0) }, _width,
-            new TextBlock { Text = "Drill", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0) }, _drill,
-            Separator(),
-            Tool("Fit", "The whole board (F5)", () => _canvas.FitAll()),
-            Tool("+", "Zoom in", () => _canvas.ZoomBy(2)),
-            Tool("−", "Zoom out", () => _canvas.ZoomBy(0.5)),
-            Separator(),
-            Tool("Top", "The top side's layers", () => Show(TopLayers)),
-            Tool("Bottom", "The bottom side's layers", () => Show(BottomLayers)),
-            Tool("All", "Every layer", () => Show(_layers.Select(l => l.Number).ToArray())),
-            Tool("Layers...", "Choose the layers shown (DISPLAY)", async () => await LayersAsync()),
-        })
+            var path = new Avalonia.Controls.Shapes.Path
+            {
+                Data = option?.Icon, Width = 24, Height = 24, StrokeThickness = 2.2,
+                Stroke = new SolidColorBrush(Color.Parse("#C92A2A")), StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
+            };
+            ToolTip.SetTip(path, option?.Name);
+            return path;
+        });
+        _bend.SelectedItem = ViewModels.MainViewModel.BendList.First(b => b.Bend == _editor.Bend);
+        _bend.SelectionChanged += (_, _) =>
         {
-            control.Margin = control is Border ? control.Margin : new Thickness(0, 0, 4, 0);
-            toolbar.Children.Add(control);
+            if (_bend.SelectedItem is ViewModels.BendOption option)
+                _editor.Bend = option.Bend;
+        };
+        ToolTip.SetTip(_bend, "How ROUTE bends between clicks");
+        ToolTip.SetTip(_layer, "The copper layer ROUTE draws on; right-click while routing places a via and changes side");
+        ToolTip.SetTip(_width, "Track width in mm (a net class asking for more wins)");
+        ToolTip.SetTip(_drill, "Drill of new vias in mm");
+        var parameters = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 2), Spacing = 6 };
+        parameters.Children.AddRange(
+        [
+            Label("Layer:"), _layer,
+            Icon(LayersIcon, "Visible layers (DISPLAY)", async () => await LayersAsync()),
+            Label("Width:"), _width, Label("Drill:"), _drill, Label("Bend:"), _bend,
+        ]);
+
+        // Tool palette: two columns down the left, as in the schematic.
+        var palette = new WrapPanel { Orientation = Orientation.Horizontal, Width = 76 };
+        foreach (var (key, icon, tip, _, start) in tools)
+        {
+            var button = Icon(icon, tip, start);
+            _toolButtons[key] = button;
+            palette.Children.Add(button);
         }
 
         _layer.ItemsSource = _copper.Select(n => $"{n} {document.Board.Layers.FirstOrDefault(l => l.Number == n)?.Name}").ToList();
@@ -130,11 +317,13 @@ public sealed class BoardWindow : Window
         bottom.Children.Add(_message);
         bottom.Children.Add(_status);
 
+        var left = new Border { BorderBrush = new SolidColorBrush(Color.Parse("#D0D0D0")), BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(3, 2), Child = palette };
         var root = new DockPanel();
-        DockPanel.SetDock(toolbar, Dock.Top);
-        DockPanel.SetDock(bottom, Dock.Bottom);
-        root.Children.Add(toolbar);
-        root.Children.Add(bottom);
+        foreach (var (control, dock) in new (Control, Dock)[] { (menu, Dock.Top), (main, Dock.Top), (parameters, Dock.Top), (bottom, Dock.Bottom), (left, Dock.Left) })
+        {
+            DockPanel.SetDock(control, dock);
+            root.Children.Add(control);
+        }
         root.Children.Add(_canvas);
         Content = root;
 
@@ -208,11 +397,13 @@ public sealed class BoardWindow : Window
             _ => "",
         };
         foreach (var (name, button) in _toolButtons)
-            button.IsChecked = name == active;
+            button.Classes.Set("on", name == active);
         if (_copper.IndexOf(_editor.Layer) is var index and >= 0 && _layer.SelectedIndex != index)
             _layer.SelectedIndex = index;
-        _undo.IsEnabled = _editor.CanUndo;
-        _redo.IsEnabled = _editor.CanRedo;
+        foreach (var control in _undo)
+            control.IsEnabled = _editor.CanUndo;
+        foreach (var control in _redo)
+            control.IsEnabled = _editor.CanRedo;
         if (_document.IsModified != _editor.IsModified)
         {
             _document.IsModified = _editor.IsModified;
@@ -221,6 +412,10 @@ public sealed class BoardWindow : Window
     }
 
     private void UpdateTitle() => Title = $"FalconEDA board - {_document.Board.Name}{(_document.IsModified ? " *" : "")}";
+
+    private void ShowTop() => Show(TopLayers);
+    private void ShowBottom() => Show(BottomLayers);
+    private void ShowAll() => Show(_layers.Select(l => l.Number).ToArray());
 
     private void Show(IReadOnlyCollection<int> visible)
     {
