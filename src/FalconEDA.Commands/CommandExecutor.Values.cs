@@ -148,6 +148,11 @@ public static partial class CommandExecutor
 
         void Apply(IEnumerable<Part> parts)
         {
+            // Supply symbols (GND, +3V3) and frames have no package: nothing to leave unplaced.
+            if (!isBom)
+                parts = parts.Where(p => DeviceOf(editor.Schematic, p) is { Package.Length: > 0 }).ToList();
+            if (!parts.Any())
+                return;
             editor.Checkpoint();
             foreach (var part in parts)
                 editor.Schematic.Parts[part.Name] = part.WithAttribute(attribute, stored);

@@ -377,7 +377,7 @@ public sealed class DeviceEditorWindow : Window
         }
         var pads = package.Pads.Select(p => p.Name).Concat(package.Smds.Select(s => s.Name)).ToList();
         var others = _info.Variants.Where(v => v != variant).ToList();
-        var result = await new ConnectDialog(AllPins(), pads, variant.Connects, others).ShowDialog<IReadOnlyList<ConnectInfo>?>(this);
+        var result = await new ConnectDialog(AllPins(), pads, variant.Connects, others, _library.Symbols).ShowDialog<IReadOnlyList<ConnectInfo>?>(this);
         if (result is not null)
             Change(() => _document.SetConnects(_name, variant.Name, result), $"Connections of '{variant.Name}' set: {result.Count} pin(s)");
     }
@@ -450,7 +450,8 @@ public sealed class ConnectDialog : Window
     private readonly TextBlock _summary = new() { Margin = new Thickness(0, 6, 0, 0) };
     private readonly bool _oneGate;
 
-    public ConnectDialog(IReadOnlyList<(string Gate, string Pin)> pins, IReadOnlyList<string> pads, IReadOnlyList<ConnectInfo> connects, IReadOnlyList<VariantInfo> others)
+    public ConnectDialog(IReadOnlyList<(string Gate, string Pin)> pins, IReadOnlyList<string> pads, IReadOnlyList<ConnectInfo> connects, IReadOnlyList<VariantInfo> others,
+        IReadOnlyDictionary<string, Symbol>? symbols = null)
     {
         Title = "Connect";
         Width = 900;
@@ -472,6 +473,17 @@ public sealed class ConnectDialog : Window
         middle.Children.Add(Make("← Disconnect", Disconnect));
         middle.Children.Add(Make("By name", ByName));
         ToolTip.SetTip(middle.Children[2], "Connect each free pin to the free pad of the same name (pin 1 to pad 1)");
+        var fromPinout = new Button { Content = "From pinout...", MinWidth = 110, HorizontalContentAlignment = HorizontalAlignment.Center };
+        ToolTip.SetTip(fromPinout, "Connect pins to pads by a datasheet's pinout picture: each pin name to the pad with its number");
+        fromPinout.Click += async (_, _) =>
+        {
+            var pinout = await new PinoutWindow("Connect").ShowDialog<IReadOnlyList<PinoutPin>?>(this);
+            if (pinout is null)
+                return;
+            FromPinout(pinout);
+            Fill();
+        };
+        middle.Children.Add(fromPinout);
         _pinList.DoubleTapped += (_, _) => { Connect(); Fill(); };
         _connectList.DoubleTapped += (_, _) => { Disconnect(); Fill(); };
 
@@ -559,6 +571,19 @@ public sealed class ConnectDialog : Window
     {
         if (_connectList.SelectedIndex >= 0 && _connectList.SelectedIndex < _connects.Count)
             _connects.RemoveAt(_connectList.SelectedIndex);
+    }
+
+    // Each pin name of the pinout (VSS@1, VSS@2 for repeated names, as the symbol has them) to the pad with its number.
+    private void FromPinout(IReadOnlyList<PinoutPin> pinout)
+    {
+        foreach (var (entry, name) in Pinout.UniqueNames(pinout))
+        {
+            var pin = FreePins().FirstOrDefault(p => p.Pin == name) is { Gate: not null } exact ? exact
+                : FreePins().FirstOrDefault(p => p.Pin.Split('@')[0] == entry.Name);
+            if (pin.Gate is null || !FreePads().Contains(entry.Number))
+                continue;
+            _connects.Add(new ConnectInfo(pin.Gate, pin.Pin, entry.Number));
+        }
     }
 
     private void ByName()

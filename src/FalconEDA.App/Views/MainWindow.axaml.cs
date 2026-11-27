@@ -24,6 +24,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         EditorView.CursorMoved += p => ViewModel?.UpdateCursor(p);
         EditorView.PartCommandRequested += (command, p, radius) => { ViewModel?.RunOnPart(command, p, radius); CommandBox.Focus(); };
+        EditorView.PartLibraryRequested += OpenPartLibrary;
 
         // As in Eagle, the keyboard always goes to the command line, even after clicking in the drawing.
         Opened += (_, _) => CommandBox.Focus();
@@ -230,6 +231,44 @@ public partial class MainWindow : Window
                 if (ViewModel is { } vm)
                     vm.Status = $"Could not open {path}: {ex.Message}";
             }
+        }
+    }
+
+    private readonly Dictionary<string, LibraryWindow> _libraryWindows = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A part's Open symbol / Open device: its library file from the library folders, in the library editor, with
+    /// the gate's symbol or the device set opened. A library already open is used as it is.
+    /// </summary>
+    private void OpenPartLibrary(FalconEDA.Core.Instance instance, bool device)
+    {
+        if (ViewModel is not { } vm || !vm.Editor.Schematic.Parts.TryGetValue(instance.Part, out var part)
+            || !vm.Editor.Schematic.Libraries.TryGetValue(part.LibraryKey, out var embedded))
+            return;
+        if (!vm.Libraries.Index.Paths.TryGetValue(embedded.Name, out var path))
+        {
+            vm.Status = $"The library {embedded.Name} is not in the library folders (Options, Library folders).";
+            return;
+        }
+        try
+        {
+            if (!_libraryWindows.TryGetValue(path, out var window))
+            {
+                window = new LibraryWindow(FalconEDA.IO.LibraryDocument.Load(path));
+                _libraryWindows[path] = window;
+                window.Closed += (_, _) => _libraryWindows.Remove(path);
+                window.Show();
+            }
+            window.Activate();
+            var symbol = embedded.DeviceSets.GetValueOrDefault(part.DeviceSet)?.Gates.GetValueOrDefault(instance.Gate)?.Symbol;
+            var (kind, name) = device ? (FalconEDA.IO.LibraryKind.DeviceSet, part.DeviceSet) : (FalconEDA.IO.LibraryKind.Symbol, symbol ?? "");
+            vm.Status = window.OpenElement(kind, name)
+                ? $"{embedded.Name}: {(device ? "device" : "symbol")} {name} opened"
+                : $"{embedded.Name}.lbr has no {(device ? "device" : "symbol")} {name} (the schematic has its own copy of the library).";
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or System.Xml.XmlException or System.IO.InvalidDataException or UnauthorizedAccessException)
+        {
+            vm.Status = $"Could not open {path}: {ex.Message}";
         }
     }
 

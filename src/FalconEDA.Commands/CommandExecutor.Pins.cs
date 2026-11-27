@@ -103,6 +103,46 @@ public static partial class CommandExecutor
         return $"{points.Count} pin(s) placed";
     }
 
+    /// <summary>
+    /// Adds a symbol made from a pinout (pinout from a picture): a body with the pins on the sides of the drawing,
+    /// &gt;NAME and &gt;VALUE, as one step to undo. A symbol that already has a drawing gets it to the right.
+    /// Returns what was done.
+    /// </summary>
+    public static string AddPinout(Editor editor, IReadOnlyList<PinoutPin> pinout)
+    {
+        RequireSymbol(editor, "Pinout");
+        var (pins, drawing) = Pinout.MakeSymbol(pinout);
+        var sheet = editor.Sheet;
+        var offset = new Point(0, 0);
+        if (SheetView.Build(editor.Schematic, editor.SheetIndex).Bounds() is { } used && (sheet.SymbolPins.Count > 0 || sheet.Plain.Wires.Count > 0))
+        {
+            var made = SheetView.OfGraphics(drawing).Bounds()!.Value;
+            offset = new Point(Math.Ceiling((used.Max.X - made.Min.X + 15.24) / 2.54) * 2.54, 0);
+        }
+        editor.Checkpoint();
+        foreach (var wire in drawing.Wires)
+        {
+            wire.From += offset;
+            wire.To += offset;
+            sheet.Plain.Wires.Add(wire);
+        }
+        foreach (var text in drawing.Texts)
+        {
+            text.Position += offset;
+            sheet.Plain.Texts.Add(text);
+        }
+        foreach (var pin in pins)
+        {
+            pin.Position += offset;
+            if (sheet.SymbolPins.Any(p => p.Name == pin.Name))
+                pin.Name = sheet.NextPinName();
+            sheet.SymbolPins.Add(pin);
+        }
+        sheet.Modified = true;
+        editor.NotifyChanged();
+        return $"{pins.Count} pins placed from the pinout; the device's Connect can link them to the pads by number (From pinout).";
+    }
+
     internal static string UniquePinName(Editor editor, string? wanted) =>
         wanted is { Length: > 0 } && !editor.Sheet.SymbolPins.Any(p => p.Name == wanted) ? wanted : editor.Sheet.NextPinName();
 

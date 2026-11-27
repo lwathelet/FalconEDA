@@ -331,6 +331,21 @@ public sealed class LibraryWindow : Window
         Status(users.Count == 0 ? "No device uses it." : $"{users.Count} device(s) use it.");
     }
 
+    /// <summary>Shows a symbol, package or device and opens it in its editor; false when the library has none of that name.</summary>
+    public bool OpenElement(LibraryKind kind, string name)
+    {
+        _filter.Text = "";
+        Fill();
+        if (_items[kind].FirstOrDefault(i => i.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } item)
+            return false;
+        var list = _lists[kind];
+        list.SelectedItems?.Clear();
+        list.SelectedItem = item;
+        list.ScrollIntoView(item);
+        Edit(kind);
+        return true;
+    }
+
     // ---- Editing ----
 
     private readonly Dictionary<(LibraryKind, string), SymbolEditorWindow> _symbolEditors = new();

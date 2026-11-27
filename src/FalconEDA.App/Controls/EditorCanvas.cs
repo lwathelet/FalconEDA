@@ -583,6 +583,9 @@ public sealed class EditorCanvas : Control
     /// <summary>Raised by the right-click menu on a part: the command, where the part was clicked, the pick radius.</summary>
     public event Action<string, CorePoint, double>? PartCommandRequested;
 
+    /// <summary>Raised by Open symbol / Open device in a part's menu: the part, and true for its device.</summary>
+    public event Action<Instance, bool>? PartLibraryRequested;
+
     // Right-click on a part with no command running: Eagle's context menu for that part.
     private void ShowPartMenu(Editor editor, Instance part, CorePoint at)
     {
@@ -596,6 +599,14 @@ public sealed class EditorCanvas : Control
         {
             var item = new MenuItem { Header = label };
             item.Click += (_, _) => PartCommandRequested?.Invoke(command, at, radius);
+            items.Add(item);
+        }
+        // As Eagle's Open Symbol and Open Device: the part's library file in the library editor.
+        items.Add(new Separator());
+        foreach (var (label, device) in new[] { ("Open symbol", false), ("Open device", true) })
+        {
+            var item = new MenuItem { Header = label };
+            item.Click += (_, _) => PartLibraryRequested?.Invoke(part, device);
             items.Add(item);
         }
         var menu = new ContextMenu { ItemsSource = items, Placement = PlacementMode.Pointer };

@@ -79,6 +79,17 @@ public partial class SymbolEditorWindow : Window
         return true;
     }
 
+    /// <summary>Pinout from a picture: reads a datasheet's pinout (OCR or an AI's answer) and places the pins.</summary>
+    private async void OnPinout(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } vm)
+            return;
+        var pins = await new PinoutWindow("Create pins").ShowDialog<System.Collections.Generic.IReadOnlyList<FalconEDA.Core.PinoutPin>?>(this);
+        if (pins is not null)
+            vm.Status = CommandExecutor.AddPinout(vm.Editor, pins);
+        CommandBox.Focus();
+    }
+
     /// <summary>Visible layers: the board layers of a package, the schematic layers of a symbol.</summary>
     private async void OnLayers(object? sender, RoutedEventArgs e)
     {
