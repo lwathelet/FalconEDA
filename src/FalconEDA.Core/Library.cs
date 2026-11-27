@@ -54,6 +54,12 @@ public sealed class Library
     public Dictionary<string, DeviceSet> DeviceSets { get; } = new();
     public Dictionary<string, Package> Packages { get; } = new();
 
+    /// <summary>
+    /// What UPDATE took anew from the library file ("deviceset", "symbol" or "package" and the name): the schematic's
+    /// copy of it is replaced by the file's when saved.
+    /// </summary>
+    public HashSet<(string Kind, string Name)> Updated { get; } = new();
+
     /// <summary>What this library was read from (the file reader's XML), so it can be written back unchanged.</summary>
     public object? Source { get; set; }
 

@@ -51,6 +51,31 @@ public sealed class BomWindow : Window
                 _summary.Text = $"Saved to {path}";
             }
         };
+        var excel = new Button { Content = "Save Excel...", MinWidth = 100 };
+        ToolTip.SetTip(excel, "An Excel workbook (.xlsx) with a filter on every column");
+        excel.Click += async (_, _) =>
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save bill of materials as Excel",
+                SuggestedFileName = $"{name}-bom.xlsx",
+                DefaultExtension = "xlsx",
+                FileTypeChoices = [new FilePickerFileType("Excel workbook") { Patterns = ["*.xlsx"] }],
+            });
+            if (file?.TryGetLocalPath() is not { } path)
+                return;
+            try
+            {
+                using (var stream = System.IO.File.Create(path))
+                    BomExcel.Write(_rows, stream, $"Bill of materials: {name}");
+                _summary.Text = $"Saved to {path}";
+            }
+            catch (System.IO.IOException ex)
+            {
+                // Most often: the file is open in Excel.
+                _summary.Text = $"Could not save {path}: {ex.Message}";
+            }
+        };
         var copy = new Button { Content = "Copy", MinWidth = 90 };
         ToolTip.SetTip(copy, "Copies the table to paste into a spreadsheet");
         copy.Click += async (_, _) =>
@@ -68,6 +93,7 @@ public sealed class BomWindow : Window
         DockPanel.SetDock(_includeDnp, Dock.Left);
         buttons.Children.Add(_includeDnp);
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
+        right.Children.Add(excel);
         right.Children.Add(save);
         right.Children.Add(copy);
         right.Children.Add(close);

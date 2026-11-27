@@ -246,9 +246,84 @@ public sealed partial class Schematic
     /// </summary>
     public IReadOnlyList<string> ReplaceDevice(string partName, Library from, DeviceSet deviceSet, string device, string technology)
     {
-        var old = Parts[partName];
+        var before = Capture([partName]);
         var key = ImportDeviceSet(from, deviceSet);
-        var target = Libraries[key].DeviceSets[deviceSet.Name];
+        return Rebuild(before, partName, key, deviceSet.Name, device, technology);
+    }
+
+    /// <summary>
+    /// UPDATE: the schematic's copy of a library takes the file's device sets, symbols and packages for the parts
+    /// that use it; each part keeps its connections as with REPLACE. Parts whose device the file no longer has are
+    /// left as they are. Returns the pins that lost their connection and the parts left out.
+    /// </summary>
+    public (IReadOnlyList<string> Lost, IReadOnlyList<string> Missing) UpdateLibrary(Library from)
+    {
+        var key = Libraries.Keys.FirstOrDefault(k => Libraries[k].Name.Equals(from.Name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ArgumentException($"The schematic does not use the library {from.Name}.", nameof(from));
+        // A fresh copy of the library is changed, so UNDO (which keeps the old one) can bring it back.
+        var old = Libraries[key];
+        var library = new Library { Name = old.Name, Urn = old.Urn, Source = old.Source };
+        foreach (var (name, item) in old.DeviceSets) library.DeviceSets[name] = item;
+        foreach (var (name, item) in old.Symbols) library.Symbols[name] = item;
+        foreach (var (name, item) in old.Packages) library.Packages[name] = item;
+        library.Layers.AddRange(old.Layers);
+        library.Updated.UnionWith(old.Updated);
+        var parts = Parts.Values.Where(p => p.LibraryKey == key).ToList();
+        var missing = parts.Where(p => !from.DeviceSets.TryGetValue(p.DeviceSet, out var ds) || !ds.Devices.ContainsKey(p.Device)).Select(p => p.Name).ToList();
+        var updating = parts.Where(p => !missing.Contains(p.Name)).ToList();
+        var before = Capture(updating.Select(p => p.Name).ToList());
+        Libraries[key] = library;
+
+        foreach (var name in updating.Select(p => p.DeviceSet).Distinct())
+        {
+            var deviceSet = from.DeviceSets[name];
+            library.DeviceSets[name] = deviceSet;
+            library.Updated.Add(("deviceset", name));
+            foreach (var gate in deviceSet.Gates.Values.Where(g => from.Symbols.ContainsKey(g.Symbol)))
+            {
+                library.Symbols[gate.Symbol] = from.Symbols[gate.Symbol];
+                library.Updated.Add(("symbol", gate.Symbol));
+            }
+            foreach (var package in deviceSet.Devices.Values.Select(d => d.Package).Where(p => p.Length > 0 && from.Packages.ContainsKey(p)))
+            {
+                library.Packages[package] = from.Packages[package];
+                library.Updated.Add(("package", package));
+            }
+        }
+
+        var lost = new List<string>();
+        foreach (var part in updating)
+            lost.AddRange(Rebuild(before, part.Name, key, part.DeviceSet, part.Device, part.Technology).Select(l => $"{part.Name} {l}"));
+        PartsModified = true;
+        return (lost, missing);
+    }
+
+    // Where the pins of these parts are on each sheet, and the nets they are on: taken before their device changes.
+    private Dictionary<(int Sheet, string Part), List<(PinRef Ref, Point At, Net? Net)>> Capture(IReadOnlyList<string> parts)
+    {
+        var captured = new Dictionary<(int, string), List<(PinRef, Point, Net?)>>();
+        for (var s = 0; s < Sheets.Count; s++)
+        {
+            var sheet = Sheets[s];
+            foreach (var part in parts)
+            {
+                captured[(s, part)] = sheet.Instances.Where(i => i.Part == part)
+                    .SelectMany(i => Resolve(i) is { Symbol: var symbol }
+                        ? symbol.Pins.Select(p => new PinRef(part, i.Gate, p.Name))
+                            .Select(r => (r, i.Transform.Apply(symbol.Pins.First(p => p.Name == r.Pin).Position), sheet.Nets.FirstOrDefault(n => n.PinRefs.Contains(r))))
+                        : [])
+                    .ToList();
+            }
+        }
+        return captured;
+    }
+
+    // Places the part's gates anew with its device from the library under key, and connects its pins again.
+    private List<string> Rebuild(Dictionary<(int Sheet, string Part), List<(PinRef Ref, Point At, Net? Net)>> before,
+        string partName, string key, string deviceSetName, string device, string technology)
+    {
+        var old = Parts[partName];
+        var target = Libraries[key].DeviceSets[deviceSetName];
         var replaced = new Part
         {
             Name = old.Name,
@@ -257,42 +332,41 @@ public sealed partial class Schematic
             Device = device,
             Technology = technology,
             Value = target.UserValue ? old.Value : null,
+            // Updating within the same library keeps the part's XML; another device makes a new one.
+            Source = old.LibraryKey == key && old.DeviceSet == deviceSetName ? old.Source : null,
         };
         foreach (var (name, value) in old.Attributes)
             replaced.Attributes[name] = value;
+        Parts[partName] = replaced;
 
         var lost = new List<string>();
-        foreach (var sheet in Sheets)
+        for (var s = 0; s < Sheets.Count; s++)
         {
+            var sheet = Sheets[s];
             var instances = sheet.Instances.Where(i => i.Part == partName).ToList();
             if (instances.Count == 0)
                 continue;
-            // Where every pin of the old gates is, and the nets they were on.
-            var before = instances.SelectMany(i => Resolve(i) is { Symbol: var symbol }
-                ? symbol.Pins.Select(p => (Ref: new PinRef(partName, i.Gate, p.Name), At: i.Transform.Apply(p.Position)))
-                : []).ToList();
-            var netOf = before.ToDictionary(b => b.Ref, b => sheet.Nets.FirstOrDefault(n => n.PinRefs.Contains(b.Ref)));
-
             var freeGates = target.Gates.Values.ToList();
             var placed = new List<Instance>();
             foreach (var instance in instances)
             {
-                sheet.Instances.Remove(instance);
                 var gate = freeGates.FirstOrDefault(g => g.Name == instance.Gate) ?? freeGates.FirstOrDefault();
                 if (gate is null)
-                    continue;
-                freeGates.Remove(gate);
-                var copy = new Instance
                 {
-                    Part = partName,
-                    Gate = gate.Name,
-                    Position = instance.Position,
-                    Rotation = instance.Rotation,
-                };
+                    sheet.Instances.Remove(instance);
+                    continue;
+                }
+                freeGates.Remove(gate);
+                if (gate.Name == instance.Gate)
+                {
+                    placed.Add(instance);
+                    continue;
+                }
+                sheet.Instances.Remove(instance);
+                var copy = new Instance { Part = partName, Gate = gate.Name, Position = instance.Position, Rotation = instance.Rotation };
                 sheet.Instances.Add(copy);
                 placed.Add(copy);
             }
-            Parts[partName] = replaced;
 
             var after = placed.SelectMany(i => Resolve(i) is { Symbol: var symbol }
                 ? symbol.Pins.Select(p => (Ref: new PinRef(partName, i.Gate, p.Name), At: i.Transform.Apply(p.Position)))
@@ -300,12 +374,13 @@ public sealed partial class Schematic
             foreach (var net in sheet.Nets)
                 net.PinRefs.RemoveAll(r => r.Part == partName);
             var taken = new HashSet<PinRef>();
-            foreach (var (pin, at) in before)
+            foreach (var (pin, at, net) in before.GetValueOrDefault((s, partName)) ?? [])
             {
-                if (netOf[pin] is not { } net)
+                if (net is null)
                     continue;
-                var name = pin.Pin;
-                var match = after.FirstOrDefault(a => !taken.Contains(a.Ref) && a.Ref.Pin == name);
+                var match = after.FirstOrDefault(a => !taken.Contains(a.Ref) && a.Ref.Pin == pin.Pin && a.Ref.Gate == pin.Gate);
+                if (match.Ref is null)
+                    match = after.FirstOrDefault(a => !taken.Contains(a.Ref) && a.Ref.Pin == pin.Pin);
                 if (match.Ref is null)
                     match = after.FirstOrDefault(a => !taken.Contains(a.Ref) && GeometryMath.SamePoint(a.At, at));
                 if (match.Ref is null)

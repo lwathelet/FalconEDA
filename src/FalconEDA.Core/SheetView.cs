@@ -3,7 +3,8 @@ using System.Globalization;
 namespace FalconEDA.Core;
 
 /// <summary>A text ready to draw: placeholders resolved, angle normalised so it reads left-to-right or bottom-to-top.</summary>
-public sealed record TextPrimitive(string Value, Point Position, double Size, double Angle, Align Align, int Layer, object? Owner = null)
+public sealed record TextPrimitive(string Value, Point Position, double Size, double Angle, Align Align, int Layer, object? Owner = null,
+    string Font = "proportional", int Ratio = 8)
 {
     /// <summary>
     /// Whether <paramref name="p"/> is on the text, within <paramref name="margin"/>. The width is estimated
@@ -219,7 +220,7 @@ public sealed class SheetView
                 AttributeDisplay.Both => $"{attribute.Name} = {value}",
                 _ => value,
             };
-            AddText(shown, position, attribute.Size, attribute.Rotation, attribute.Align, attribute.Layer, Transform.Identity, attribute);
+            AddText(shown, position, attribute.Size, attribute.Rotation, attribute.Align, attribute.Layer, Transform.Identity, attribute, attribute.Font, attribute.Ratio);
         }
     }
 
@@ -276,8 +277,19 @@ public sealed class SheetView
         foreach (var junction in junctions)
             Circles.Add(new Circle { Center = junction, Radius = JunctionRadius, Layer = Sheet.NetLayer });
 
+        // An xref label lists every other sheet the net is on, with the frame cell: SDA /2.3B,4.1A.
+        string? references = null;
         foreach (var label in net.Labels)
-            AddText(net.Name, label.Position, label.Size, label.Rotation, label.Align, label.Layer, Transform.Identity, label);
+        {
+            var text = net.Name;
+            if (label.Xref)
+            {
+                references ??= string.Join(",", _schematic.NetPlaces(net.Name).Where(p => p.Sheet != _sheetIndex).Select(p => p.Reference));
+                if (references.Length > 0)
+                    text += " /" + references;
+            }
+            AddText(text, label.Position, label.Size, label.Rotation, label.Align, label.Layer, Transform.Identity, label, label.Font, label.Ratio);
+        }
     }
 
     private void AddGraphics(Graphics graphics, Transform transform, Func<string, string?> resolve)
@@ -321,7 +333,7 @@ public sealed class SheetView
         {
             var value = resolve(t.Value);
             if (value is not null)
-                AddText(value, t.Position, t.Size, t.Rotation, t.Align, t.Layer, transform);
+                AddText(value, t.Position, t.Size, t.Rotation, t.Align, t.Layer, transform, null, t.Font, t.Ratio);
         }
     }
 
@@ -385,7 +397,8 @@ public sealed class SheetView
     /// Places a text and keeps it readable: a mirrored symbol does not mirror its text,
     /// and text pointing left or down is turned around unless it has the spin flag.
     /// </summary>
-    private void AddText(string value, Point position, double size, Rotation rotation, Align align, int layer, Transform transform, object? owner = null)
+    private void AddText(string value, Point position, double size, Rotation rotation, Align align, int layer, Transform transform, object? owner = null,
+        string font = "proportional", int ratio = 8)
     {
         // Rotate with the symbol; a mirror then reflects the direction (angle -> -angle) and swaps left/right alignment.
         var angle = rotation.Angle + transform.Rotation.Angle;
@@ -402,7 +415,7 @@ public sealed class SheetView
             align = align.FlipH().FlipV();
         }
 
-        Texts.Add(new TextPrimitive(value, transform.Apply(position), size, angle, align, layer, owner));
+        Texts.Add(new TextPrimitive(value, transform.Apply(position), size, angle, align, layer, owner, font, ratio));
     }
 
     /// <summary>

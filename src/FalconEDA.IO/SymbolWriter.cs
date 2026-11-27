@@ -18,7 +18,7 @@ public static class SymbolWriter
         ["circle"] = new() { ["x"] = null, ["y"] = null, ["radius"] = null, ["width"] = null, ["layer"] = null },
         ["rectangle"] = new() { ["x1"] = null, ["y1"] = null, ["x2"] = null, ["y2"] = null, ["layer"] = null, ["rot"] = "R0" },
         ["polygon"] = new() { ["width"] = null, ["layer"] = null },
-        ["text"] = new() { ["x"] = null, ["y"] = null, ["size"] = null, ["layer"] = null, ["rot"] = "R0", ["align"] = "bottom-left" },
+        ["text"] = new() { ["x"] = null, ["y"] = null, ["size"] = null, ["layer"] = null, ["rot"] = "R0", ["align"] = "bottom-left", ["font"] = "proportional", ["ratio"] = "8" },
         ["pin"] = new() { ["name"] = null, ["x"] = null, ["y"] = null, ["visible"] = "both", ["length"] = "long", ["direction"] = "io", ["function"] = "none", ["swaplevel"] = "0", ["rot"] = "R0" },
         // Pads keep stop, thermals and first, which FalconEDA does not edit.
         ["pad"] = new() { ["name"] = null, ["x"] = null, ["y"] = null, ["drill"] = null, ["diameter"] = "0", ["shape"] = "round", ["rot"] = "R0" },

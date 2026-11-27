@@ -124,7 +124,7 @@ public static partial class CommandExecutor
             return general;
 
         if (command.Arguments is not [WordArgument { Value: var property }, WordArgument { Value: var value }, ..])
-            throw new CommandException("CHANGE: use LAYER, WIDTH, STYLE, SIZE, TEXT, ALIGN, CLASS, XREF, DISPLAY, PACKAGE, TECHNOLOGY, BOM or DNP"
+            throw new CommandException("CHANGE: use LAYER, WIDTH, STYLE, SIZE, TEXT, FONT, RATIO, ALIGN, CLASS, XREF, DISPLAY, PACKAGE, TECHNOLOGY, BOM or DNP"
                 + (editor.Sheet.IsSymbol ? "; for pins DIRECTION, FUNCTION, LENGTH, VISIBLE, SWAPLEVEL" : "")
                 + (editor.Sheet.IsPackage ? "; for pads SHAPE, DIAMETER, DRILL, SMD, ROUNDNESS" : "") + ".");
 
@@ -132,7 +132,7 @@ public static partial class CommandExecutor
         {
             "BOM" => true,
             "DNP" => false,
-            _ => throw new CommandException($"CHANGE: unknown property {property}; use LAYER, WIDTH, STYLE, SIZE, TEXT, ALIGN, CLASS, XREF, DISPLAY, PACKAGE, TECHNOLOGY, BOM or DNP."),
+            _ => throw new CommandException($"CHANGE: unknown property {property}; use LAYER, WIDTH, STYLE, SIZE, TEXT, FONT, RATIO, ALIGN, CLASS, XREF, DISPLAY, PACKAGE, TECHNOLOGY, BOM or DNP."),
         };
         var on = value.ToUpperInvariant() switch
         {

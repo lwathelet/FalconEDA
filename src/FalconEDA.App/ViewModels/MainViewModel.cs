@@ -403,6 +403,19 @@ public partial class MainViewModel : ViewModelBase
         _lastTool = Editor.Tool;
         ShowWireOptions = Editor.Tool is PolylineTool;
         ShowNetClass = Editor.Tool is PolylineTool { IsNet: true };
+        // LAYER and CLASS change the lists and the choices; the toolbar follows.
+        var layers = DrawingLayers();
+        if (!layers.Select(l => (l.Number, l.Name, l.Color)).SequenceEqual(_shownLayers))
+        {
+            _shownLayers = layers.Select(l => (l.Number, l.Name, l.Color)).ToList();
+            Layers = layers;
+        }
+        if (ActiveLayer?.Number != Editor.ActiveLayer && Layers.FirstOrDefault(l => l.Number == Editor.ActiveLayer) is { } active)
+            ActiveLayer = active;
+        if (!Editor.Schematic.NetClasses.SequenceEqual(NetClasses))
+            NetClasses = Editor.Schematic.NetClasses.ToList();
+        if (SelectedNetClass?.Number != Editor.NetClass)
+            SelectedNetClass = NetClasses.FirstOrDefault(c => c.Number == Editor.NetClass) ?? NetClasses.FirstOrDefault();
         if (SelectedBend?.Bend != Editor.Bend)
             SelectedBend = Bends.First(b => b.Bend == Editor.Bend);
         UpdateSheetNames();
@@ -411,12 +424,17 @@ public partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>Updates everything that depends on which schematic is loaded.</summary>
+    private List<(int, string, int)> _shownLayers = [];
+
+    /// <summary>The layers drawing goes on in a schematic: 90 to 97, and user layers from 100.</summary>
+    private List<Layer> DrawingLayers() => Editor.Schematic.Layers.Where(l => Schematic.IsSchematicLayer(l) || l.Number >= 100).ToList();
+
     private void RefreshSchematic()
     {
         var schematic = Editor.Schematic;
 
-        // Only the schematic layers are offered: below 90 belong to boards (and the simulation), 98 and up are not drawn on.
-        Layers = schematic.Layers.Where(Schematic.IsSchematicLayer).ToList();
+        // Only the schematic layers and user layers are offered: below 90 belong to boards, 98 and 99 are not drawn on.
+        Layers = DrawingLayers();
         ActiveLayer = Layers.FirstOrDefault(l => l.Number == Sheet.NetLayer) ?? Layers.FirstOrDefault();
 
         NetClasses = schematic.NetClasses.ToList();
@@ -442,6 +460,13 @@ public partial class MainViewModel : ViewModelBase
         var grid = Editor.Grid;
         var factor = grid.Unit.ToMm();
         Coordinates = $"{Format(grid.Size)} {grid.Unit.Name()} ({Format(_cursor.X / factor)} {Format(_cursor.Y / factor)})";
+        // With a MARK: relative to it, and polar (distance, angle), as Eagle shows them.
+        if (Editor.Mark is { } mark)
+        {
+            var d = _cursor - mark;
+            var angle = Math.Atan2(d.Y, d.X) * 180 / Math.PI;
+            Coordinates += $"  R ({Format(d.X / factor)} {Format(d.Y / factor)})  P ({Format(Math.Sqrt(d.X * d.X + d.Y * d.Y) / factor)} {Format(angle < 0 ? angle + 360 : angle)}°)";
+        }
     }
 
     private static string Format(double value) => (Math.Round(value, 3) + 0.0).ToString("0.0##", CultureInfo.InvariantCulture);

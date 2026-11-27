@@ -59,6 +59,9 @@ public sealed class Package
 {
     public required string Name { get; init; }
     public string Description { get; init; } = "";
+
+    /// <summary>What this package was read from (the library's XML), so it can be copied into a schematic.</summary>
+    public object? Source { get; set; }
     public Graphics Graphics { get; } = new();
     public List<Pad> Pads { get; } = new();
     public List<Smd> Smds { get; } = new();

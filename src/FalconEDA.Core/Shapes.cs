@@ -30,13 +30,13 @@ public readonly record struct Align(HAlign H, VAlign V)
 public sealed class Layer
 {
     public required int Number { get; init; }
-    public required string Name { get; init; }
+    public required string Name { get; set; }
 
     /// <summary>Index into the 16-colour palette, as stored in Eagle files.</summary>
-    public int Color { get; init; } = 7;
+    public int Color { get; set; } = 7;
 
     /// <summary>Eagle's fill pattern number; 1 is solid.</summary>
-    public int Fill { get; init; } = 1;
+    public int Fill { get; set; } = 1;
     public bool Visible { get; set; } = true;
 
     public override string ToString() => $"{Number} {Name}";
@@ -114,6 +114,12 @@ public sealed class Text
     public int Layer { get; set; }
     public Rotation Rotation { get; set; }
     public Align Align { get; set; } = Align.BottomLeft;
+
+    /// <summary>Eagle's font: vector, proportional or fixed.</summary>
+    public string Font { get; set; } = "proportional";
+
+    /// <summary>Stroke width of the vector font, in % of the size (Eagle's ratio, 8 when not given).</summary>
+    public int Ratio { get; set; } = 8;
 
     /// <summary>What this text was read from (the file's XML), so it is written back unchanged.</summary>
     public object? Source { get; set; }

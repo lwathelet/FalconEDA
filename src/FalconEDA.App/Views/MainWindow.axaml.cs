@@ -40,6 +40,83 @@ public partial class MainWindow : Window
             {
                 vm.SaveAsRequested += async () => await SaveAsAsync();
                 vm.Editor.AddDialogRequested += async filter => await ChoosePartAsync(filter);
+                vm.Editor.InfoRequested += async info =>
+                {
+                    var said = await InfoWindow.ShowAsync(this, vm.Editor, info);
+                    if (said.Length > 0)
+                        vm.Status = said;
+                    CommandBox.Focus();
+                };
+                vm.Editor.PatternDialogRequested += async () =>
+                {
+                    var options = await new PatternDialog().ShowDialog<FalconEDA.Commands.PatternOptions?>(this);
+                    if (options is not null)
+                    {
+                        try
+                        {
+                            vm.Status = CommandExecutor.StartPattern(vm.Editor, options);
+                        }
+                        catch (CommandException ex)
+                        {
+                            vm.Status = "Error: " + ex.Message;
+                        }
+                    }
+                    CommandBox.Focus();
+                };
+                vm.Editor.ClassDialogRequested += async () =>
+                {
+                    var classes = await new ClassesDialog(vm.Editor.Schematic.NetClasses).ShowDialog<List<FalconEDA.Core.NetClass>?>(this);
+                    if (classes is not null)
+                    {
+                        try
+                        {
+                            CommandExecutor.SetNetClasses(vm.Editor, classes);
+                            vm.Status = "Net classes changed";
+                        }
+                        catch (CommandException ex)
+                        {
+                            vm.Status = "Error: " + ex.Message;
+                        }
+                    }
+                    CommandBox.Focus();
+                };
+                vm.Editor.LayerDialogRequested += async () =>
+                {
+                    var schematic = vm.Editor.Schematic;
+                    var setup = await new LayerSetupDialog(schematic.Layers.Where(l => FalconEDA.Core.Schematic.IsSchematicLayer(l) || l.Number >= 100), n => CommandExecutor.LayerUsed(schematic, n))
+                        .ShowDialog<List<LayerSetup>?>(this);
+                    if (setup is not null)
+                        ApplyLayers(vm, setup);
+                    CommandBox.Focus();
+                };
+                vm.Editor.AssignRequested += (key, command) =>
+                {
+                    if (key is null)
+                    {
+                        OnAssign(this, new RoutedEventArgs());
+                        return;
+                    }
+                    vm.Settings.KeyAssignments.RemoveAll(a => a.Key == key);
+                    if (!string.IsNullOrEmpty(command))
+                        vm.Settings.KeyAssignments.Add(new KeyAssignment { Key = key, Command = command });
+                    vm.Settings.Save();
+                };
+                vm.Editor.RenumberRequested += async () =>
+                {
+                    var options = await new RenumberDialog(vm.Editor.Schematic).ShowDialog<FalconEDA.Core.RenumberOptions?>(this);
+                    if (options is not null)
+                    {
+                        try
+                        {
+                            vm.Status = CommandExecutor.ApplyRenumber(vm.Editor, options);
+                        }
+                        catch (CommandException ex)
+                        {
+                            vm.Status = "Error: " + ex.Message;
+                        }
+                    }
+                    CommandBox.Focus();
+                };
                 vm.Editor.ReplaceDialogRequested += async () =>
                 {
                     var choice = await new AddPartDialog(vm.Libraries, null) { Title = "REPLACE: the new device" }.ShowDialog<string?>(this);
@@ -482,7 +559,7 @@ public partial class MainWindow : Window
     {
         if (ViewModel is not { } vm)
             return;
-        var visible = await new LayersDialog(vm.Editor.Schematic.Layers).ShowDialog<List<int>?>(this);
+        var visible = await new LayersDialog(vm.Editor.Schematic.Layers, l => FalconEDA.Core.Schematic.IsSchematicLayer(l) || l.Number >= 100).ShowDialog<List<int>?>(this);
         if (visible is not null)
             vm.RunTextCommand.Execute("DISPLAY " + string.Join(" ", visible));
         CommandBox.Focus();
@@ -616,6 +693,31 @@ public partial class MainWindow : Window
             vm.Settings.Save();
         }
         CommandBox.Focus();
+    }
+
+    // The layer setup's result: names and colours changed, user layers added or deleted.
+    private static void ApplyLayers(MainViewModel vm, IReadOnlyList<LayerSetup> setup)
+    {
+        var layers = vm.Editor.Schematic.Layers;
+        foreach (var layer in layers.Where(l => l.Number >= 100 && setup.All(s => s.Number != l.Number)).ToList())
+            layers.Remove(layer);
+        foreach (var s in setup)
+        {
+            if (layers.FirstOrDefault(l => l.Number == s.Number) is { } layer)
+            {
+                layer.Name = s.Name.Length > 0 ? s.Name : layer.Name;
+                if (s.Color >= 0)
+                    layer.Color = s.Color;
+            }
+            else
+            {
+                var index = layers.FindIndex(l => l.Number > s.Number);
+                layers.Insert(index < 0 ? layers.Count : index, new FalconEDA.Core.Layer { Number = s.Number, Name = s.Name, Color = Math.Max(0, s.Color), Fill = s.Fill });
+            }
+        }
+        vm.Editor.Schematic.PartsModified = true;
+        vm.Editor.NotifyChanged();
+        vm.Status = "Layers changed";
     }
 
     // Edit, Change property: the CHANGE menu at the button.

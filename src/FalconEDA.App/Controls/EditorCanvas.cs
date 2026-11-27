@@ -31,6 +31,22 @@ public sealed class EditorCanvas : Control
     // Below this many pixels of mouse travel, a press and release is a click, not a drag.
     private const double DragThreshold = 4;
     private static readonly Typeface TextFace = new("Arial");
+    private static readonly Typeface FixedFace = new("Consolas, Courier New, monospace");
+
+    // Eagle's fonts as near as screen fonts come: proportional is Arial, fixed a monospace; the vector font is
+    // drawn in a sans whose weight follows the ratio (the stroke width in % of the size).
+    private static Typeface Face(string font, int ratio) => font switch
+    {
+        "fixed" => FixedFace,
+        "vector" => new Typeface("Arial", FontStyle.Normal, ratio switch
+        {
+            <= 5 => FontWeight.Light,
+            <= 10 => FontWeight.Normal,
+            <= 14 => FontWeight.SemiBold,
+            _ => FontWeight.Bold,
+        }),
+        _ => TextFace,
+    };
 
     // The usual 16-colour palette on a black background, indexed by the layer colour stored in Eagle files.
     internal static readonly IBrush[] Palette = new[]
@@ -94,6 +110,7 @@ public sealed class EditorCanvas : Control
     public event Action<CorePoint>? CursorMoved;
 
     private static readonly Pen MarkerPen = new(Brushes.OrangeRed, 2);
+    private static readonly Pen MarkPen = new(Brushes.Gold, 1.5);
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -288,6 +305,14 @@ public sealed class EditorCanvas : Control
 
         DrawBright(context, editor, view, editor.Highlight);
         DrawBright(context, editor, view, editor.Selection);
+        // The MARK: a small cross in a circle.
+        if (editor.Mark is { } mark)
+        {
+            var m = ToScreen(mark);
+            context.DrawEllipse(null, MarkPen, m, 6, 6);
+            context.DrawLine(MarkPen, m - new Vector(10, 0), m + new Vector(10, 0));
+            context.DrawLine(MarkPen, m - new Vector(0, 10), m + new Vector(0, 10));
+        }
         if (editor.Marker is { } marker)
         {
             var m = ToScreen(marker);
@@ -503,7 +528,7 @@ public sealed class EditorCanvas : Control
         var (shown, bars) = Overbar.Parse(text.Value);
         var foreground = brush ?? LayerBrush(text.Layer);
         var formatted = new FormattedText(shown, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            TextFace, size * 1.15, foreground);
+            Face(text.Font, text.Ratio), size * 1.15, foreground);
 
         // Offset from the anchor to the top-left of the text box, in unrotated screen space.
         var x = text.Align.H switch
@@ -560,6 +585,25 @@ public sealed class EditorCanvas : Control
             rightTool.RightClick(Snapped(point.Position, rightTool.SnapToGrid));
             e.Handled = true;
         }
+        else if (point.Properties.IsRightButtonPressed && Editor is { } labelEditor
+            && labelEditor.Sheet.TextAt(ToWorld(point.Position), PickRadius) is FalconEDA.Core.Label rightLabel
+            && NetOf(labelEditor, rightLabel) is { } labelNet)
+        {
+            ShowNetMenu(labelEditor, labelNet.Name);
+            e.Handled = true;
+        }
+        else if (point.Properties.IsLeftButtonPressed && e.ClickCount == 2 && Editor is { Tool: null } jumpEditor
+            && jumpEditor.Sheet.TextAt(ToWorld(point.Position), PickRadius) is FalconEDA.Core.Label jumpLabel
+            && NetOf(jumpEditor, jumpLabel) is { } jumpNet)
+        {
+            // Double-click on a label: on to the net's next sheet, round and round.
+            var places = jumpEditor.Schematic.NetPlaces(jumpNet.Name);
+            var next = places.FirstOrDefault(p => p.Sheet > jumpEditor.SheetIndex) ?? places.FirstOrDefault(p => p.Sheet != jumpEditor.SheetIndex);
+            if (next is not null)
+                jumpEditor.ShowPoint(next.Sheet, next.At);
+            _pressAt = null;
+            e.Handled = true;
+        }
         else if (point.Properties.IsRightButtonPressed && Editor is { } menuEditor
             && PartMenu.PartAt(menuEditor, ToWorld(point.Position), PickRadius) is { } part)
         {
@@ -585,6 +629,47 @@ public sealed class EditorCanvas : Control
 
     /// <summary>Raised by Open symbol / Open device in a part's menu: the part, and true for its device.</summary>
     public event Action<Instance, bool>? PartLibraryRequested;
+
+    private static Net? NetOf(Editor editor, FalconEDA.Core.Label label) =>
+        editor.Sheet.Nets.Concat(editor.Sheet.Busses).FirstOrDefault(n => n.Labels.Contains(label));
+
+    // Right-click on a net label: every place the net is on, by sheet and frame cell; choosing one goes there.
+    private void ShowNetMenu(Editor editor, string net)
+    {
+        var items = new List<object>
+        {
+            new MenuItem { Header = $"Net {net}", IsEnabled = false, FontWeight = FontWeight.SemiBold },
+            new Separator(),
+        };
+        foreach (var place in editor.Schematic.NetPlaces(net))
+        {
+            var title = editor.Schematic.Sheets[place.Sheet].Title.Split('\n')[0].Trim();
+            var header = $"Sheet {place.Sheet + 1}{(title.Length > 0 ? " " + title : "")}{(place.Cell is null ? "" : $", {place.Cell}")}{(place.Sheet == editor.SheetIndex ? "  (this sheet)" : "")}";
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => editor.ShowPoint(place.Sheet, place.At);
+            items.Add(item);
+        }
+        var show = new MenuItem { Header = "Show the net" };
+        show.Click += (_, _) =>
+        {
+            try
+            {
+                foreach (var command in CommandParser.Parse($"SHOW '{net}'"))
+                    editor.Message = CommandExecutor.Execute(editor, command);
+            }
+            catch (CommandException ex)
+            {
+                editor.Message = "Error: " + ex.Message;
+            }
+            editor.NotifyChanged();
+        };
+        items.Add(new Separator());
+        items.Add(show);
+        var menu = new ContextMenu { ItemsSource = items, Placement = PlacementMode.Pointer };
+        menu.Closed += (_, _) => ContextMenu = null;
+        ContextMenu = menu;
+        menu.Open(this);
+    }
 
     // Right-click on a part with no command running: Eagle's context menu for that part.
     private void ShowPartMenu(Editor editor, Instance part, CorePoint at)

@@ -163,6 +163,12 @@ public sealed partial class SymbolEditorViewModel : ObservableObject
         var factor = grid.Unit.ToMm();
         var at = p ?? new Point(0, 0);
         Coordinates = $"{Format(grid.Size)} {grid.Unit.Name()} ({Format(at.X / factor)} {Format(at.Y / factor)})";
+        if (Editor.Mark is { } mark)
+        {
+            var d = at - mark;
+            var angle = Math.Atan2(d.Y, d.X) * 180 / Math.PI;
+            Coordinates += $"  R ({Format(d.X / factor)} {Format(d.Y / factor)})  P ({Format(Math.Sqrt(d.X * d.X + d.Y * d.Y) / factor)} {Format(angle < 0 ? angle + 360 : angle)}°)";
+        }
     }
 
     private static string Format(double value) => (Math.Round(value, 3) + 0.0).ToString("0.0##", CultureInfo.InvariantCulture);

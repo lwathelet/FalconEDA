@@ -63,6 +63,29 @@ public partial class SymbolEditorWindow : Window
             CommandBox.Focus();
         };
         ChangeButton.Flyout = ChangeMenu.Build(vm.Editor, text => vm.RunTextCommand.Execute(text));
+        vm.Editor.PatternDialogRequested += async () =>
+        {
+            var options = await new PatternDialog().ShowDialog<FalconEDA.Commands.PatternOptions?>(this);
+            if (options is not null)
+            {
+                try
+                {
+                    vm.Status = CommandExecutor.StartPattern(vm.Editor, options);
+                }
+                catch (CommandException ex)
+                {
+                    vm.Status = "Error: " + ex.Message;
+                }
+            }
+            CommandBox.Focus();
+        };
+        vm.Editor.InfoRequested += async info =>
+        {
+            var said = await InfoWindow.ShowAsync(this, vm.Editor, info);
+            if (said.Length > 0)
+                vm.Status = said;
+            CommandBox.Focus();
+        };
         AddHandler(KeyDownEvent, OnShortcut, RoutingStrategies.Tunnel);
         Opened += (_, _) => CommandBox.Focus();
         Closing += (_, _) => Apply();

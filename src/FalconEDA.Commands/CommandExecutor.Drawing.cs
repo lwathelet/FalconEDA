@@ -255,10 +255,18 @@ public static partial class CommandExecutor
                 if (Path.GetExtension(path).Length == 0)
                     path += ".csv";
                 var rows = Bom.Build(editor.Schematic);
-                File.WriteAllText(path, Bom.ToCsv(rows), new System.Text.UTF8Encoding(true));
+                if (Path.GetExtension(path).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var stream = File.Create(path);
+                    BomExcel.Write(rows, stream, $"Bill of materials: {editor.Schematic.Name}");
+                }
+                else
+                {
+                    File.WriteAllText(path, Bom.ToCsv(rows), new System.Text.UTF8Encoding(true));
+                }
                 return $"BOM: {rows.Count} line(s), {rows.Sum(r => r.Quantity)} part(s) written to {path}";
             default:
-                throw new CommandException("BOM: use BOM, or BOM 'file.csv' to write it.");
+                throw new CommandException("BOM: use BOM, or BOM 'file.csv' or BOM 'file.xlsx' (Excel) to write it.");
         }
     }
 

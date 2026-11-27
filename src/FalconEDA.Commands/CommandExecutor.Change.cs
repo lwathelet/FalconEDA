@@ -110,6 +110,29 @@ public static partial class CommandExecutor
                         return true;
                     });
             }
+            case "FONT":
+            case "RATIO":
+            {
+                var isFont = property == "FONT";
+                var font = isFont ? Word(["vector", "proportional", "fixed"]) : "";
+                var ratio = isFont ? 0 : value is NumberArgument { Value: >= 0 and <= 31 } r
+                    ? (int)r.Value
+                    : throw new CommandException("CHANGE RATIO: use 0 to 31 (% of the text size).");
+                return Apply(editor, isFont ? $"FONT {font}" : $"RATIO {ratio}",
+                    editor.Selection.Shapes.OfType<Text>().Cast<object>().Concat(editor.Selection.Labels).Concat(editor.Selection.Attributes),
+                    (at, r) => sheet.TextAt(at, r) ?? sheet.PlainShapeAt(at, r) as Text,
+                    o =>
+                    {
+                        switch (o)
+                        {
+                            case Text t: if (isFont) t.Font = font; else t.Ratio = ratio; break;
+                            case Label l: if (isFont) l.Font = font; else l.Ratio = ratio; break;
+                            case PlacedAttribute a: if (isFont) a.Font = font; else a.Ratio = ratio; break;
+                            default: return false;
+                        }
+                        return true;
+                    });
+            }
             case "TEXT":
             {
                 if (value is null)

@@ -9,7 +9,10 @@ public abstract record Argument;
 public sealed record WordArgument(string Value) : Argument;
 public sealed record NumberArgument(double Value) : Argument;
 public sealed record TextArgument(string Value) : Argument;
-public sealed record CoordinateArgument(Point Value) : Argument;
+/// <summary>How a typed coordinate is meant: as it is, from the MARK (R dx dy), or polar from the MARK (P distance angle).</summary>
+public enum CoordinateMode { Absolute, Relative, Polar }
+
+public sealed record CoordinateArgument(Point Value, CoordinateMode Mode = CoordinateMode.Absolute) : Argument;
 
 /// <summary>
 /// Parses command-line text such as <c>ROUTE 0.2 (0 0) (10 0);</c>.
@@ -106,10 +109,17 @@ public static class CommandParser
     private static CoordinateArgument ParseCoordinate(string text)
     {
         var parts = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        // (R 2.54 0) is relative to the MARK, (P 5 120) polar from it: distance and angle in degrees.
+        var mode = CoordinateMode.Absolute;
+        if (parts.Length == 3 && parts[0].ToUpperInvariant() is "R" or "P")
+        {
+            mode = parts[0].ToUpperInvariant() == "R" ? CoordinateMode.Relative : CoordinateMode.Polar;
+            parts = parts[1..];
+        }
         if (parts.Length != 2
             || !double.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture, out var x)
             || !double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var y))
             throw new FormatException($"Invalid coordinate: ({text})");
-        return new CoordinateArgument(new Point(x, y));
+        return new CoordinateArgument(new Point(x, y), mode);
     }
 }

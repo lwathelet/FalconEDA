@@ -35,6 +35,8 @@ public static class EagleSchematicWriter
         var sheetElements = sheets.Elements("sheet").ToList();
         WriteDescription(schematicElement, schematic.Description);
         WriteApproved(schematicElement, schematic.ApprovedErc);
+        WriteClasses(schematicElement, schematic.NetClasses);
+        WriteLayers(document.Root!.Element("drawing")!, schematic.Layers);
 
         // Parts and libraries belong to the whole schematic; they can only have changed together with a sheet.
         if (schematic.PartsModified || schematic.Sheets.Any(s => s.Modified))
@@ -284,6 +286,7 @@ public static class EagleSchematicWriter
             SetNumber(e, "size", label.Size);
             SetIfChanged(e, "layer", label.Layer.ToString(CultureInfo.InvariantCulture));
             SetIfChanged(e, "xref", label.Xref ? "yes" : null);
+            SetFont(e, label.Font, label.Ratio);
             SetNumber(e, "x", label.Position.X);
             SetNumber(e, "y", label.Position.Y);
             if (Rotation.Parse((string?)e.Attribute("rot")) != label.Rotation)
@@ -347,12 +350,68 @@ public static class EagleSchematicWriter
     private static string WireKey(Wire w) =>
         $"{Key(w.From)};{Key(w.To)};{Number(w.Width)};{w.Layer};{Number(w.Curve)};{w.Style};{w.Cap}";
 
-    private static string LabelKey(Label l) => $"{Key(l.Position)};{Number(l.Size)};{l.Layer};{l.Rotation};{l.Align};{l.Xref}";
+    private static string LabelKey(Label l) => $"{Key(l.Position)};{Number(l.Size)};{l.Layer};{l.Rotation};{l.Align};{l.Xref};{l.Font};{l.Ratio}";
 
     // As Eagle writes it: in a schematic the board layers (below 88) are not active.
     private static string Active(Layer layer) => layer.Number >= 88 ? "yes" : "no";
 
     /// <summary>Adds the layers that symbols added from library files use and the file does not define yet.</summary>
+    // Net classes (CLASS): changed ones are updated in place, keeping their clearances; new ones added, removed ones taken out.
+    private static void WriteClasses(XElement schematicElement, IReadOnlyList<NetClass> classes)
+    {
+        var container = schematicElement.Element("classes");
+        var existing = container?.Elements("class").ToList() ?? [];
+        static string N(double v) => Number(v);
+        bool Same(XElement e, NetClass c) =>
+            (int?)e.Attribute("number") == c.Number && (string?)e.Attribute("name") == c.Name
+            && N(double.Parse((string?)e.Attribute("width") ?? "0", CultureInfo.InvariantCulture)) == N(c.Width)
+            && N(double.Parse((string?)e.Attribute("drill") ?? "0", CultureInfo.InvariantCulture)) == N(c.Drill);
+        if (existing.Count == classes.Count && existing.Zip(classes).All(p => Same(p.First, p.Second)))
+            return;
+        container ??= GetOrAdd(schematicElement, "classes", "description", "libraries", "attributes", "variantdefs");
+        foreach (var e in existing.Where(e => classes.All(c => c.Number != (int?)e.Attribute("number"))))
+            e.Remove();
+        foreach (var c in classes.OrderBy(c => c.Number))
+        {
+            var e = container.Elements("class").FirstOrDefault(x => (int?)x.Attribute("number") == c.Number);
+            if (e is null)
+            {
+                e = new XElement("class", new XAttribute("number", c.Number), new XAttribute("name", c.Name),
+                    new XAttribute("width", N(c.Width)), new XAttribute("drill", N(c.Drill)));
+                var after = container.Elements("class").LastOrDefault(x => (int?)x.Attribute("number") < c.Number);
+                if (after is null)
+                    container.AddFirst(e);
+                else
+                    after.AddAfterSelf(e);
+                continue;
+            }
+            SetIfChanged(e, "name", c.Name);
+            SetNumber(e, "width", c.Width);
+            SetNumber(e, "drill", c.Drill);
+        }
+    }
+
+    // Layers (LAYER): names, colours and fill as changed; a deleted user layer is taken out. Which layers are
+    // shown (DISPLAY) is not written, so looking at a drawing does not change its file.
+    private static void WriteLayers(XElement drawing, IReadOnlyList<Layer> layers)
+    {
+        if (drawing.Element("layers") is not { } container)
+            return;
+        foreach (var e in container.Elements("layer").ToList())
+        {
+            var number = (int?)e.Attribute("number");
+            if (layers.FirstOrDefault(l => l.Number == number) is not { } layer)
+            {
+                if (number >= 100)
+                    e.Remove();
+                continue;
+            }
+            SetIfChanged(e, "name", layer.Name);
+            SetIfChanged(e, "color", layer.Color.ToString(CultureInfo.InvariantCulture));
+            SetIfChanged(e, "fill", layer.Fill.ToString(CultureInfo.InvariantCulture));
+        }
+    }
+
     private static void WriteMissingLayers(Schematic schematic, XElement drawing)
     {
         var layers = GetOrAdd(drawing, "layers", "settings", "grid");
@@ -397,7 +456,10 @@ public static class EagleSchematicWriter
         {
             var key = Library.Key((string?)element.Attribute("name") ?? "", (string?)element.Attribute("urn") ?? "");
             if (schematic.Libraries.TryGetValue(key, out var library))
+            {
+                ReplaceUpdatedItems(element, library);
                 AddMissingLibraryItems(element, library);
+            }
         }
 
         var parts = GetOrAdd(schematicElement, "parts", "description", "libraries", "attributes", "variantdefs", "classes", "modules");
@@ -448,6 +510,28 @@ public static class EagleSchematicWriter
                     part.Attributes.Select(a => new XElement("attribute", new XAttribute("name", a.Key), new XAttribute("value", a.Value))));
             }
             parts.Add(element);
+        }
+    }
+
+    // UPDATE: the device sets, symbols and packages taken anew from the library file replace the schematic's copies.
+    private static void ReplaceUpdatedItems(XElement libraryElement, Library library)
+    {
+        foreach (var (kind, name) in library.Updated)
+        {
+            var source = kind switch
+            {
+                "deviceset" => library.DeviceSets.GetValueOrDefault(name)?.Source,
+                "symbol" => library.Symbols.GetValueOrDefault(name)?.Source,
+                _ => library.Packages.GetValueOrDefault(name)?.Source,
+            } as XElement;
+            if (source is null)
+                continue;
+            var container = libraryElement.Element(kind + "s");
+            var existing = container?.Elements(kind).FirstOrDefault(e => (string?)e.Attribute("name") == name);
+            if (existing is null)
+                continue;
+            if (!XNode.DeepEquals(existing, source))
+                existing.ReplaceWith(new XElement(source));
         }
     }
 
@@ -602,6 +686,7 @@ public static class EagleSchematicWriter
             child.SetAttributeValue("rot", attribute.Rotation == default ? null : attribute.Rotation.ToString());
             child.SetAttributeValue("align", attribute.Align == Align.BottomLeft ? null : AlignName(attribute.Align));
             SetNumber(child, "size", attribute.Size);
+            SetFont(child, attribute.Font, attribute.Ratio);
             SetIfChanged(child, "layer", attribute.Layer.ToString(CultureInfo.InvariantCulture));
             SetIfChanged(child, "display", attribute.Display switch
             {
@@ -714,7 +799,18 @@ public static class EagleSchematicWriter
         Coord("x", t.Position.X), Coord("y", t.Position.Y), Coord("size", t.Size), new XAttribute("layer", t.Layer),
         t.Rotation == default ? null : new XAttribute("rot", t.Rotation.ToString()),
         t.Align == Align.BottomLeft ? null : new XAttribute("align", AlignName(t.Align)),
+        t.Font == "proportional" ? null : new XAttribute("font", t.Font),
+        t.Ratio == 8 ? null : new XAttribute("ratio", t.Ratio),
         t.Value);
+
+    /// <summary>Sets font and ratio when they differ from what the element means now (absent: proportional, 8).</summary>
+    private static void SetFont(XElement e, string font, int ratio)
+    {
+        if (((string?)e.Attribute("font") ?? "proportional") != font)
+            e.SetAttributeValue("font", font == "proportional" ? null : font);
+        if (((string?)e.Attribute("ratio") ?? "8") != ratio.ToString(CultureInfo.InvariantCulture))
+            e.SetAttributeValue("ratio", ratio == 8 ? null : ratio.ToString(CultureInfo.InvariantCulture));
+    }
 
     internal static XElement WireElement(Wire w)
     {
@@ -743,6 +839,7 @@ public static class EagleSchematicWriter
             element.Add(new XAttribute("xref", "yes"));
         if (l.Align != Align.BottomLeft)
             element.Add(new XAttribute("align", AlignName(l.Align)));
+        SetFont(element, l.Font, l.Ratio);
         l.Source = element;
         return element;
     }

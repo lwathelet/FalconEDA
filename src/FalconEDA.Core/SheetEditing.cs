@@ -210,6 +210,18 @@ public sealed partial class Sheet
     public void Rotate90(Selection selection, Point pivot) =>
         Transform(selection, p => GeometryMath.Rotate90(p, pivot), r => r.Rotated90(), mirror: false);
 
+    /// <summary>
+    /// Turns the selection by any angle (degrees, counter-clockwise) around <paramref name="pivot"/>, as PATTERN's
+    /// circular copies need. Parts keep to steps of 90 degrees, as symbols do in Eagle; pads and texts take any angle.
+    /// </summary>
+    public void Rotate(Selection selection, Point pivot, double angle)
+    {
+        var d = Point.Direction(angle);
+        Point Map(Point p) => new(pivot.X + (p.X - pivot.X) * d.X - (p.Y - pivot.Y) * d.Y, pivot.Y + (p.X - pivot.X) * d.Y + (p.Y - pivot.Y) * d.X);
+        var quarter = Math.Round(angle / 90) * 90;
+        Transform(selection, Map, r => r with { Angle = GeometryMath.NormalizeAngle(r.Mirror ? r.Angle - quarter : r.Angle + quarter) }, mirror: false);
+    }
+
     public void Mirror(Selection selection, Point pivot) =>
         Transform(selection, p => GeometryMath.MirrorX(p, pivot), r => r.Mirrored(), mirror: true);
 

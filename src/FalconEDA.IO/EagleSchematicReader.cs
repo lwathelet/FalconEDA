@@ -48,7 +48,7 @@ public static class EagleSchematicReader
             schematic.Attributes[Str(attribute, "name")] = Str(attribute, "value");
 
         var classes = (schematicElement.Element("classes")?.Elements("class") ?? [])
-            .Select(c => new NetClass(Int(c, "number"), Str(c, "name"))).ToList();
+            .Select(c => new NetClass(Int(c, "number"), Str(c, "name"), Dbl(c, "width"), Dbl(c, "drill"))).ToList();
         if (classes.Count > 0)
         {
             schematic.NetClasses.Clear();
@@ -161,7 +161,7 @@ public static class EagleSchematicReader
     /// <summary>A package element: pads, SMDs, holes and drawing.</summary>
     public static Package ReadPackage(XElement p)
     {
-        var package = new Package { Name = Str(p, "name"), Description = (string?)p.Element("description") ?? "" };
+        var package = new Package { Name = Str(p, "name"), Description = (string?)p.Element("description") ?? "", Source = p };
         ReadGraphics(p, package.Graphics);
         foreach (var pad in p.Elements("pad"))
         {
@@ -240,6 +240,8 @@ public static class EagleSchematicReader
                     Layer = Int(a, "layer", 95),
                     Rotation = Rotation.Parse((string?)a.Attribute("rot")),
                     Align = Align.Parse((string?)a.Attribute("align")),
+                    Font = Str(a, "font", "proportional"),
+                    Ratio = Int(a, "ratio", 8),
                     Display = Str(a, "display", "value") switch
                     {
                         "off" => AttributeDisplay.Off,
@@ -276,6 +278,8 @@ public static class EagleSchematicReader
                     Rotation = Rotation.Parse((string?)label.Attribute("rot")),
                     Align = Align.Parse((string?)label.Attribute("align")),
                     Xref = Bool(label, "xref", false),
+                    Font = Str(label, "font", "proportional"),
+                    Ratio = Int(label, "ratio", 8),
                     Source = label,
                 });
             }
@@ -325,6 +329,8 @@ public static class EagleSchematicReader
                 Layer = Int(t, "layer"),
                 Rotation = Rotation.Parse((string?)t.Attribute("rot")),
                 Align = Align.Parse((string?)t.Attribute("align")),
+                Font = Str(t, "font", "proportional"),
+                Ratio = Int(t, "ratio", 8),
                 Source = t,
             });
         }

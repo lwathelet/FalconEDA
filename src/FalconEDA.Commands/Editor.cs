@@ -48,6 +48,15 @@ public sealed class Editor
     /// <summary>A message from a tool for the status bar (e.g. what SHOW found); taken by the app when shown.</summary>
     public string? Message { get; set; }
 
+    /// <summary>The reference point MARK set (mm), or null: coordinates are shown and typed relative to it.</summary>
+    public Point? Mark { get; private set; }
+
+    public void SetMark(Point? mark)
+    {
+        Mark = mark;
+        NotifyChanged();
+    }
+
     /// <summary>What PIN gives new pins (symbol editor): direction, function, length, visibility, swap level, angle.</summary>
     public PinOptions PinOptions { get; } = new();
 
@@ -81,6 +90,36 @@ public sealed class Editor
     public event Action<string?>? AddDialogRequested;
 
     public void RequestAddDialog(string? filter) => AddDialogRequested?.Invoke(filter);
+
+    /// <summary>Raised by INFO with what to show: the app shows the properties window.</summary>
+    public event Action<ObjectInfo>? InfoRequested;
+
+    public void RequestInfo(ObjectInfo info) => InfoRequested?.Invoke(info);
+
+    /// <summary>Raised by PATTERN alone: the app shows the pattern window.</summary>
+    public event Action? PatternDialogRequested;
+
+    public void RequestPatternDialog() => PatternDialogRequested?.Invoke();
+
+    /// <summary>Raised by CLASS alone: the app shows the net classes.</summary>
+    public event Action? ClassDialogRequested;
+
+    public void RequestClassDialog() => ClassDialogRequested?.Invoke();
+
+    /// <summary>Raised by LAYER alone: the app shows the layer setup.</summary>
+    public event Action? LayerDialogRequested;
+
+    public void RequestLayerDialog() => LayerDialogRequested?.Invoke();
+
+    /// <summary>Raised by ASSIGN: the key and command (null, null to open the window; an empty command clears the key).</summary>
+    public event Action<string?, string?>? AssignRequested;
+
+    public void RequestAssign(string? key, string? command) => AssignRequested?.Invoke(key, command);
+
+    /// <summary>Raised by RENUMBER without options: the app shows the renumber window.</summary>
+    public event Action? RenumberRequested;
+
+    public void RequestRenumberDialog() => RenumberRequested?.Invoke();
 
     /// <summary>Raised by REPLACE without a device: the app shows the parts browser and runs REPLACE with the choice.</summary>
     public event Action? ReplaceDialogRequested;
@@ -133,6 +172,7 @@ public sealed class Editor
         Selection.Clear();
         Highlight.Clear();
         Marker = null;
+        Mark = null;
         _undo.Clear();
         _redo.Clear();
         NotifyChanged();

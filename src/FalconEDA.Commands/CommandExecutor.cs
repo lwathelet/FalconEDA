@@ -12,9 +12,11 @@ public static partial class CommandExecutor
     {
         ["ADD"] = Add,
         ["ARC"] = ArcCommand,
+        ["ASSIGN"] = AssignCommand,
         ["ATTRIBUTE"] = AttributeCommand,
         ["BOM"] = BomCommand,
         ["CHANGE"] = ChangeCommand,
+        ["CLASS"] = ClassCommand,
         ["CIRCLE"] = CircleCommand,
         ["COPY"] = Copy,
         ["CUT"] = Cut,
@@ -25,9 +27,12 @@ public static partial class CommandExecutor
         ["EDIT"] = Edit,
         ["GRID"] = Grid,
         ["GROUP"] = Group,
+        ["INFO"] = InfoCommand,
         ["INVOKE"] = InvokeCommand,
         ["JUNCTION"] = JunctionCommand,
+        ["LAYER"] = LayerCommand,
         ["LABEL"] = LabelCommand,
+        ["MARK"] = MarkCommand,
         ["MIRROR"] = Mirror,
         ["MOVE"] = Move,
         ["NAME"] = Name,
@@ -36,6 +41,7 @@ public static partial class CommandExecutor
         ["HOLE"] = HoleCommand,
         ["SMD"] = SmdCommand,
         ["PAINT"] = PaintCommand,
+        ["PATTERN"] = PatternCommand,
         ["PIN"] = PinCommand,
         ["PASTE"] = Paste,
         ["POLYGON"] = PolygonCommand,
@@ -43,6 +49,7 @@ public static partial class CommandExecutor
         ["PRINT"] = (editor, _) => { editor.RequestPrint(); return ""; },
         ["REDO"] = Redo,
         ["REMOVE"] = Remove,
+        ["RENUMBER"] = RenumberCommand,
         ["REPLACE"] = Replace,
         ["REPOSITION"] = RepositionCommand,
         ["ROTATE"] = Rotate,
@@ -52,6 +59,7 @@ public static partial class CommandExecutor
         ["SPLIT"] = SplitCommand,
         ["TEXT"] = TextCommand,
         ["UNDO"] = Undo,
+        ["UPDATE"] = UpdateCommand,
         ["VALUE"] = Value,
         ["WINDOW"] = Window,
         ["WIRE"] = Wire,
@@ -66,7 +74,26 @@ public static partial class CommandExecutor
         // What SHOW pointed out stays until the next command.
         if (name != "SHOW")
             editor.ClearHighlight();
-        return Handlers[name](editor, command);
+        return Handlers[name](editor, Absolute(editor, command));
+    }
+
+    // Relative (R dx dy) and polar (P distance angle) coordinates become plain ones, from the MARK, in the grid's unit.
+    private static Command Absolute(Editor editor, Command command)
+    {
+        if (command.Arguments.All(a => a is not CoordinateArgument { Mode: not CoordinateMode.Absolute }))
+            return command;
+        var mark = editor.Mark ?? throw new CommandException("Relative (R) and polar (P) coordinates need a reference point: set one with MARK first.");
+        var unit = editor.Grid.Unit.ToMm();
+        var origin = new Point(mark.X / unit, mark.Y / unit);
+        return command with
+        {
+            Arguments = command.Arguments.Select(a => a switch
+            {
+                CoordinateArgument { Mode: CoordinateMode.Relative } c => new CoordinateArgument(origin + c.Value),
+                CoordinateArgument { Mode: CoordinateMode.Polar } c => new CoordinateArgument(origin + Point.Direction(c.Value.Y) * c.Value.X),
+                _ => a,
+            }).ToList(),
+        };
     }
 
     // Like Eagle, a command can be shortened to any unique prefix: DEL for DELETE.

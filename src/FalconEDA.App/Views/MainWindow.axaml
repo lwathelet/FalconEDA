@@ -75,6 +75,7 @@
                 <MenuItem Header="Copy st_yle" Command="{Binding RunTextCommand}" CommandParameter="PAINT" />
                 <MenuItem Header="C_hange property" Click="OnChangeMenu" />
                 <MenuItem Header="Re_place device..." Command="{Binding RunTextCommand}" CommandParameter="REPLACE" />
+                <MenuItem Header="Patter_n (copies in a line or circle)..." Command="{Binding RunTextCommand}" CommandParameter="PATTERN" />
                 <MenuItem Header="_Description..." Command="{Binding RunTextCommand}" CommandParameter="DESCRIPTION" />
                 <MenuItem Header="D_NP" Command="{Binding RunTextCommand}" CommandParameter="CHANGE DNP ON" />
                 <MenuItem Header="Populate (no DNP)" Command="{Binding RunTextCommand}" CommandParameter="CHANGE DNP OFF" />
@@ -102,9 +103,13 @@
             <MenuItem Header="_Tools">
                 <MenuItem Header="_ERC (electrical rule check)" Command="{Binding RunTextCommand}" CommandParameter="ERC" />
                 <MenuItem Header="_BOM (bill of materials)..." Command="{Binding RunTextCommand}" CommandParameter="BOM" />
+                <MenuItem Header="_Renumber parts..." Command="{Binding RunTextCommand}" CommandParameter="RENUMBER" />
+                <MenuItem Header="_Update libraries" Command="{Binding RunTextCommand}" CommandParameter="UPDATE" />
             </MenuItem>
             <MenuItem Header="_Options">
                 <MenuItem Header="_Assign..." Click="OnAssign" />
+                <MenuItem Header="_Net classes..." Command="{Binding RunTextCommand}" CommandParameter="CLASS" />
+                <MenuItem Header="La_yer setup..." Command="{Binding RunTextCommand}" CommandParameter="LAYER" />
                 <MenuItem Header="_Library folders..." Click="OnLibraryFolders" />
             </MenuItem>
             <MenuItem Header="_View">
@@ -114,6 +119,8 @@
                 <MenuItem Header="_Grid on/off" Command="{Binding RunTextCommand}" CommandParameter="GRID" />
                 <MenuItem Header="_Layers..." Click="OnLayers" />
                 <MenuItem Header="_Show net or part" Command="{Binding RunTextCommand}" CommandParameter="SHOW" />
+                <MenuItem Header="_Info (properties)" Command="{Binding RunTextCommand}" CommandParameter="INFO" />
+                <MenuItem Header="_Mark (reference point)" Command="{Binding RunTextCommand}" CommandParameter="MARK" />
             </MenuItem>
         </Menu>
 

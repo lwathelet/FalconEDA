@@ -95,6 +95,13 @@ public sealed class PlacedAttribute
     public Align Align { get; init; } = Align.BottomLeft;
     public AttributeDisplay Display { get; set; } = AttributeDisplay.Value;
 
+    /// <summary>Eagle's font: vector, proportional or fixed.</summary>
+    public string Font { get; set; } = "proportional";
+
+    /// <summary>Stroke width of the vector font, in % of the size (Eagle's ratio, 8 when not given).</summary>
+    public int Ratio { get; set; } = 8;
+
+
     public PlacedAttribute Clone() => (PlacedAttribute)MemberwiseClone();
 }
 
@@ -130,6 +137,13 @@ public sealed class Label
     public Align Align { get; init; } = Align.BottomLeft;
     public bool Xref { get; set; }
 
+    /// <summary>Eagle's font: vector, proportional or fixed.</summary>
+    public string Font { get; set; } = "proportional";
+
+    /// <summary>Stroke width of the vector font, in % of the size (Eagle's ratio, 8 when not given).</summary>
+    public int Ratio { get; set; } = 8;
+
+
     /// <summary>What this label was read from (the file reader's XML), so a moved label can be updated in place.</summary>
     public object? Source { get; set; }
 
@@ -139,7 +153,7 @@ public sealed class Label
 public sealed record PinRef(string Part, string Gate, string Pin);
 
 /// <summary>A net class of the schematic (Eagle's &lt;classes&gt;); nets refer to it by number.</summary>
-public sealed record NetClass(int Number, string Name)
+public sealed record NetClass(int Number, string Name, double Width = 0, double Drill = 0)
 {
     public override string ToString() => $"{Number} {Name}";
 }

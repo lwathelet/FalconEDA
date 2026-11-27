@@ -24,6 +24,7 @@ public static class PartMenu
         ("Replace...", "REPLACE"),
         ("Value...", "VALUE"),
         ("Copy style", "PAINT"),
+        ("Properties...", "INFO"),
     ];
 
     /// <summary>The part under <paramref name="p"/>, if any, for the menu's title.</summary>
