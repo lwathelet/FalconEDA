@@ -412,6 +412,15 @@ public sealed partial class Schematic
     }
 
     /// <summary>The part value shown on the sheet; without a user value Eagle shows the device name.</summary>
-    public string ValueOf(Part part) =>
-        part.Value ?? part.DeviceSet.Replace("*", part.Technology) + part.Device;
+    public string ValueOf(Part part) => part.Value ?? DeviceName(part);
+
+    /// <summary>
+    /// The full device name, as Eagle makes it: the technology in place of '*' in the device set's name (or after
+    /// it), then the package variant in place of '?' (or after that).
+    /// </summary>
+    public static string DeviceName(Part part)
+    {
+        var name = part.DeviceSet.Contains('*') ? part.DeviceSet.Replace("*", part.Technology) : part.DeviceSet + part.Technology;
+        return name.Contains('?') ? name.Replace("?", part.Device) : name + part.Device;
+    }
 }

@@ -382,17 +382,143 @@ public partial class MainWindow : Window
         OpenBoard(path);
     }
 
+    // The board windows open, by file: switching to a board brings its window forward instead of opening it twice.
+    private readonly Dictionary<string, BoardWindow> _boards = new(StringComparer.OrdinalIgnoreCase);
+
     private void OpenBoard(string path)
     {
+        path = System.IO.Path.GetFullPath(path);
+        if (_boards.TryGetValue(path, out var open))
+        {
+            open.WindowState = open.WindowState == WindowState.Minimized ? WindowState.Normal : open.WindowState;
+            open.Activate();
+            return;
+        }
         try
         {
-            new BoardWindow(FalconEDA.IO.BoardDocument.Load(path)).Show();
+            var window = new BoardWindow(FalconEDA.IO.BoardDocument.Load(path));
+            window.SchematicRequested += () => SwitchToSchematicAsync(path);
+            window.Closed += (_, _) => _boards.Remove(path);
+            window.Saved += () => SaveSchematicOf(window);
+            _boards[path] = window;
+            window.Show();
+            ScheduleBoardSync(immediately: true);
         }
         catch (Exception ex) when (ex is System.IO.IOException or System.Xml.XmlException or System.IO.InvalidDataException or UnauthorizedAccessException)
         {
             if (ViewModel is { } vm)
                 vm.Status = $"Could not open {path}: {ex.Message}";
         }
+    }
+
+    private int _syncTicket;
+    private bool _syncing;
+    private bool _syncHooked;
+
+    // The board windows that belong to the schematic open here (same name, same folder).
+    private IEnumerable<BoardWindow> LinkedBoards() =>
+        ViewModel?.Editor.FilePath is { } sch
+            ? _boards.Values.Where(b => string.Equals(b.SchematicPath, System.IO.Path.GetFullPath(sch), StringComparison.OrdinalIgnoreCase)).ToList()
+            : [];
+
+    /// <summary>
+    /// After a change in the schematic (or a board opened): its boards follow, a moment later so that a drag or
+    /// a typed command is finished first.
+    /// </summary>
+    private void ScheduleBoardSync(bool immediately = false)
+    {
+        if (ViewModel is { } vm && !_syncHooked)
+        {
+            _syncHooked = true;
+            vm.Editor.Changed += () => ScheduleBoardSync();
+            vm.Saved += path =>
+            {
+                foreach (var board in LinkedBoards())
+                    board.SaveWithSchematic();
+            };
+        }
+        if (_boards.Count == 0)
+            return;
+        var ticket = ++_syncTicket;
+        Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
+        {
+            if (!immediately)
+                await Task.Delay(400);
+            // Only the last change of a burst (a drag, a typed command) syncs.
+            if (ticket == _syncTicket)
+                await SyncBoardsAsync();
+        }, Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    // Forward annotation to each linked board. The first time a board meets its schematic and they differ, the
+    // user chooses: update the board (and keep it in step), or leave it as it is (no synchronisation).
+    private async Task SyncBoardsAsync()
+    {
+        if (_syncing || ViewModel is not { } vm)
+            return;
+        _syncing = true;
+        try
+        {
+            foreach (var board in LinkedBoards())
+            {
+                if (board.Synchronised is null)
+                {
+                    var differences = FalconEDA.Core.BoardSync.Compare(vm.Editor.Schematic, board.Board);
+                    if (differences.Count > 0)
+                    {
+                        board.Activate();
+                        board.Synchronised = await new SyncDialog(System.IO.Path.GetFileName(System.IO.Path.ChangeExtension(board.SchematicPath, ".brd")), differences).ShowDialog<bool>(board);
+                        if (board.Synchronised != true)
+                            continue;
+                    }
+                    else
+                        board.Synchronised = true;
+                }
+                if (board.Synchronised != true)
+                    continue;
+                board.BeforeSchematicChange();
+                var done = FalconEDA.Core.BoardSync.Forward(vm.Editor.Schematic, board.Board);
+                if (done.Count > 0)
+                    board.ChangedFromSchematic(done);
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    // The board's Save: the schematic goes with it, when it has changes.
+    private void SaveSchematicOf(BoardWindow board)
+    {
+        if (ViewModel is { } vm && vm.Editor.IsModified && vm.Editor.FilePath is { } path
+            && string.Equals(System.IO.Path.GetFullPath(path), board.SchematicPath, StringComparison.OrdinalIgnoreCase))
+            vm.SaveFile(path);
+    }
+
+    /// <summary>
+    /// The board's switch button: this window, with the schematic next to the board (the .sch of the same name).
+    /// Another schematic open here is closed first (asking to save it); the answer is a message for the board, or null.
+    /// </summary>
+    private async Task<string?> SwitchToSchematicAsync(string boardPath)
+    {
+        if (ViewModel is not { } vm)
+            return null;
+        var sch = System.IO.Path.ChangeExtension(boardPath, ".sch");
+        var current = vm.Editor.FilePath is { } open ? System.IO.Path.GetFullPath(open) : null;
+        if (!string.Equals(current, sch, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!System.IO.File.Exists(sch))
+                return $"There is no schematic {System.IO.Path.GetFileName(sch)} next to the board.";
+            Activate();
+            if (!await ConfirmDiscardAsync())
+                return null;
+            vm.OpenFile(sch);
+        }
+        WindowState = WindowState == WindowState.Minimized ? WindowState.Normal : WindowState;
+        Activate();
+        CommandBox.Focus();
+        return null;
     }
 
     private void OnNewLibrary(object? sender, RoutedEventArgs e) => new LibraryWindow(FalconEDA.IO.LibraryDocument.New()).Show();

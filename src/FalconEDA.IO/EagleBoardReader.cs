@@ -150,7 +150,7 @@ public sealed class BoardDocument
         path ??= Path;
         if (IsModified)
         {
-            EagleBoardWriter.Update(Board);
+            EagleBoardWriter.Update(Document, Board);
             SafeFile.Write(path, 'b', stream => EagleXml.Save(Document, stream));
         }
         else

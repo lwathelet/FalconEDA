@@ -127,6 +127,9 @@ public partial class MainViewModel : ViewModelBase
     /// <summary>Raised by "remove" in the sheet list: the window asks before the sheet is removed.</summary>
     public event Action<int, string>? RemoveSheetRequested;
 
+    /// <summary>Raised after the schematic was saved to this path (the board of it is saved with it).</summary>
+    public event Action<string>? Saved;
+
     public MainViewModel()
     {
         Editor.Changed += OnEditorChanged;
@@ -247,6 +250,7 @@ public partial class MainViewModel : ViewModelBase
         {
             EagleSchematicWriter.Save(Editor.Schematic, path);
             Editor.MarkSaved(path);
+            Saved?.Invoke(path);
             RefreshSchematic();
             Settings.AddRecent(path);
             Status = $"Saved {path}";

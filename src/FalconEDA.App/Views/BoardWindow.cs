@@ -35,6 +35,12 @@ public sealed class BoardWindow : Window
         new("M3,3 H17 L21,7 V21 H3 Z", "#3B6FB6", "#1F4E8C", 1.3), new("M7,3 H15 V9 H7 Z", "#E7F0FB"),
         new("M12,4.5 V7.5", null, "#1F4E8C"), new("M6,13 H18 V21 H6 Z", "White"), new("M8,16 H16 M8,18.5 H14", null, "#ADB5BD", 1),
     ];
+    private static readonly Part[] SchematicIcon =
+    [
+        new("M3,2 H17 L21,6 V22 H3 Z", "White", "#495057", 1.3), new("M17,2 V6 H21", null, "#495057", 1.1),
+        new("M5,12 H8 L9,9 L11,15 L13,9 L15,15 L16,12 H19", null, "#C92A2A", 1.6),
+        new("M7,18 H17", null, "#2F9E44", 1.6), new("M6,17 A1,1 0 1 0 8,17 A1,1 0 1 0 6,17 Z", "#2F9E44"),
+    ];
     private static readonly Part[] UndoIcon = [new("M5,10 H14 A5,5 0 0 1 14,20 H9", null, "#2B6CB0", 2.2), new("M2,10 L8,5 V15 Z", "#2B6CB0")];
     private static readonly Part[] RedoIcon = [new("M19,10 H10 A5,5 0 0 0 10,20 H15", null, "#2B6CB0", 2.2), new("M22,10 L16,5 V15 Z", "#2B6CB0")];
     private static readonly Part[] FitIcon =
@@ -121,6 +127,45 @@ public sealed class BoardWindow : Window
     private IReadOnlyList<Airwire> _airwires = [];
     private bool _closeConfirmed;
 
+    /// <summary>Whether this board follows its schematic: not asked yet (null), yes, or left as it was (no).</summary>
+    public bool? Synchronised { get; set; }
+
+    /// <summary>The schematic of this board: the .sch of the same name next to it.</summary>
+    public string SchematicPath => System.IO.Path.ChangeExtension(System.IO.Path.GetFullPath(_document.Path), ".sch");
+
+    public Board Board => _document.Board;
+    public bool IsModified => _editor.IsModified;
+
+    /// <summary>Raised after the board was saved with its Save button (the schematic is saved with it).</summary>
+    public event Action? Saved;
+
+    /// <summary>Before the schematic changes the board: a tool carrying something puts it down where it was.</summary>
+    public void BeforeSchematicChange()
+    {
+        if (_editor.Tool is { } tool)
+        {
+            tool.Cancel();
+            _editor.Use(null);
+        }
+    }
+
+    /// <summary>The schematic changed the board: redraw, and tell what came over.</summary>
+    public void ChangedFromSchematic(IReadOnlyList<string> done)
+    {
+        _editor.ChangedFromSchematic();
+        _message.Text = "From the schematic: " + string.Join(", ", done.Take(8)) + (done.Count > 8 ? $" and {done.Count - 8} more" : "") + ".";
+    }
+
+    /// <summary>Saves the board without raising <see cref="Saved"/> (when the schematic is saved, its board goes with it).</summary>
+    public void SaveWithSchematic()
+    {
+        if (_editor.IsModified)
+            Save(raise: false);
+    }
+
+    /// <summary>The switch button: show the schematic of this board. The answer is a message to show, or null.</summary>
+    public event Func<Task<string?>>? SchematicRequested;
+
     public BoardWindow(BoardDocument document)
     {
         _document = document;
@@ -192,6 +237,7 @@ public sealed class BoardWindow : Window
         var menu = new Menu();
         menu.Items.Add(Top("_File",
             Item("_Save", Save, "Ctrl+S"),
+            Item("S_chematic", async () => await SwitchToSchematicAsync()),
             new Separator(),
             Item("_Close", Close)));
         menu.Items.Add(Top("_Edit",
@@ -249,6 +295,7 @@ public sealed class BoardWindow : Window
         main.Children.AddRange(
         [
             Icon(SaveIcon, "Save (Ctrl+S); the file it replaces is kept as .b#1", Save),
+            Icon(SchematicIcon, "Switch to the schematic (the .sch next to this board)", async () => await SwitchToSchematicAsync()),
             undo, redo,
             Icon(FitIcon, "Fit (F5)", () => _canvas.FitAll()),
             Icon(ZoomInIcon, "Zoom in", () => _canvas.ZoomBy(2)),
@@ -413,6 +460,17 @@ public sealed class BoardWindow : Window
 
     private void UpdateTitle() => Title = $"FalconEDA board - {_document.Board.Name}{(_document.IsModified ? " *" : "")}";
 
+    private async Task SwitchToSchematicAsync()
+    {
+        if (SchematicRequested is null)
+        {
+            _message.Text = "Open this board from the schematic window to switch between them.";
+            return;
+        }
+        if (await SchematicRequested() is { } message)
+            _message.Text = message;
+    }
+
     private void ShowTop() => Show(TopLayers);
     private void ShowBottom() => Show(BottomLayers);
     private void ShowAll() => Show(_layers.Select(l => l.Number).ToArray());
@@ -447,7 +505,9 @@ public sealed class BoardWindow : Window
             : $"Signal {signal.Name}: {signal.Contacts.Count} pads, {signal.Wires.Count} tracks, {signal.Vias.Count} vias{(_airwires.Any(a => a.Signal == signal.Name) ? ", not all routed" : "")}";
     }
 
-    private void Save()
+    private void Save() => Save(raise: true);
+
+    private void Save(bool raise)
     {
         try
         {
@@ -456,6 +516,8 @@ public sealed class BoardWindow : Window
             _editor.IsModified = _document.IsModified = false;
             UpdateTitle();
             _message.Text = $"Saved {_document.Path}";
+            if (raise)
+                Saved?.Invoke();
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
         {

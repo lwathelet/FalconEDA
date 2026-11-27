@@ -154,6 +154,15 @@
                     <Path Data="M18.5,11.5 A0.8,0.8 0 1 0 20.1,11.5 A0.8,0.8 0 1 0 18.5,11.5 Z" Fill="#40C057" />
                 </Canvas>
             </Button>
+            <Button Classes="palette" ToolTip.Tip="Switch to the board (the .brd next to this schematic)" Click="OnSchematicBoard">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M2,4 H22 V20 H2 Z" Fill="#2F7D4A" Stroke="#1B4D2C" StrokeThickness="1.2" StrokeJoin="Round" />
+                    <Path Data="M6,8 H11 L15,12 H19" Stroke="#F0B429" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" />
+                    <Path Data="M6,16 H18" Stroke="#F0B429" StrokeThickness="1.8" StrokeLineCap="Round" />
+                    <Path Data="M4,8 A2,2 0 1 0 8,8 A2,2 0 1 0 4,8 Z M17,12 A2,2 0 1 0 21,12 A2,2 0 1 0 17,12 Z M4,16 A2,2 0 1 0 8,16 A2,2 0 1 0 4,16 Z M16,16 A2,2 0 1 0 20,16 A2,2 0 1 0 16,16 Z" Fill="#F0B429" />
+                    <Path Data="M5.2,8 A0.8,0.8 0 1 0 6.8,8 A0.8,0.8 0 1 0 5.2,8 Z M18.2,12 A0.8,0.8 0 1 0 19.8,12 A0.8,0.8 0 1 0 18.2,12 Z M5.2,16 A0.8,0.8 0 1 0 6.8,16 A0.8,0.8 0 1 0 5.2,16 Z M17.2,16 A0.8,0.8 0 1 0 18.8,16 A0.8,0.8 0 1 0 17.2,16 Z" Fill="#1B4D2C" />
+                </Canvas>
+            </Button>
             <ComboBox ItemsSource="{Binding SheetNames}" SelectedIndex="{Binding SheetChoice}"
                       ToolTip.Tip="Sheet (EDIT .s2)" MinWidth="70" VerticalAlignment="Center" Margin="4,0" />
             <Button Classes="palette" ToolTip.Tip="Undo (Ctrl+Z)" Command="{Binding RunTextCommand}" CommandParameter="UNDO">

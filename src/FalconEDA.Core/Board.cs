@@ -4,8 +4,8 @@ namespace FalconEDA.Core;
 public sealed class Element
 {
     public required string Name { get; set; }
-    public required string LibraryKey { get; init; }
-    public required string Package { get; init; }
+    public required string LibraryKey { get; set; }
+    public required string Package { get; set; }
     public string Value { get; set; } = "";
     public required Point Position { get; set; }
     public Rotation Rotation { get; set; }

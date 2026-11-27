@@ -59,6 +59,18 @@ public sealed class BoardEditor
     internal void Refresh() => Changed?.Invoke();
     internal void Say(string text) => Message?.Invoke(text);
 
+    /// <summary>
+    /// After the schematic changed the board (parts added, removed or renamed): earlier states no longer fit, so
+    /// the board's UNDO starts afresh. Undoing in the schematic brings the board back by the same way.
+    /// </summary>
+    public void ChangedFromSchematic()
+    {
+        _undo.Clear();
+        _redo.Clear();
+        IsModified = true;
+        Changed?.Invoke();
+    }
+
     public void Undo()
     {
         if (_undo.Count == 0)
