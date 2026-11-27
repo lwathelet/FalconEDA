@@ -7,6 +7,12 @@ public sealed partial class Schematic
 
     public List<Layer> Layers { get; } = new();
 
+    /// <summary>
+    /// Approved ERC findings, as in the file's &lt;errors&gt; section: Eagle's own entries are kept as they are,
+    /// FalconEDA's are "FalconEDA," followed by the finding's text.
+    /// </summary>
+    public List<string> ApprovedErc { get; } = new();
+
     /// <summary>The schematic's description as stored in the file (may hold HTML); DESCRIPTION edits it.</summary>
     public string Description { get; set; } = "";
 

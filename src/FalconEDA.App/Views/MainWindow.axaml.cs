@@ -45,6 +45,7 @@ public partial class MainWindow : Window
                 vm.Editor.TextRequested += async () => await AskTextAsync();
                 vm.Editor.AttributeDialogRequested += async part => await EditAttributesAsync(part);
                 vm.Editor.DescriptionDialogRequested += async () => await EditDescriptionsAsync();
+                vm.Editor.ErcResultsReady += ShowErc;
                 vm.Editor.InvokeRequested += async (part, gates) => await ChooseGateAsync(part, gates);
             }
         };
@@ -431,6 +432,34 @@ public partial class MainWindow : Window
     }
 
     /// <summary>INVOKE on a part with several gates left: which one to place.</summary>
+    private ErcWindow? _ercWindow;
+
+    /// <summary>ERC: lists the findings in a window that stays open beside the drawing.</summary>
+    private void ShowErc(IReadOnlyList<FalconEDA.Core.ErcIssue> issues)
+    {
+        if (ViewModel is not { } vm)
+            return;
+        if (_ercWindow is null)
+        {
+            _ercWindow = new ErcWindow(
+                issue => vm.Editor.ShowPoint(issue.Sheet, issue.Location),
+                () => vm.RunTextCommand.Execute("ERC"),
+                (issue, approve) =>
+                {
+                    FalconEDA.Core.Erc.SetApproved(vm.Editor.Schematic, issue, approve);
+                    vm.RunTextCommand.Execute("ERC");
+                });
+            _ercWindow.Closed += (_, _) =>
+            {
+                _ercWindow = null;
+                vm.Editor.ClearHighlight();
+            };
+            _ercWindow.Show(this);
+        }
+        _ercWindow.Show(issues);
+        _ercWindow.Activate();
+    }
+
     /// <summary>DESCRIPTION: the schematic's and the current sheet's descriptions.</summary>
     private async Task EditDescriptionsAsync()
     {

@@ -34,6 +34,7 @@ public static class EagleSchematicWriter
         var sheets = GetOrAdd(schematicElement, "sheets", "description", "libraries", "attributes", "variantdefs", "classes", "modules", "parts");
         var sheetElements = sheets.Elements("sheet").ToList();
         WriteDescription(schematicElement, schematic.Description);
+        WriteApproved(schematicElement, schematic.ApprovedErc);
 
         // Parts and libraries belong to the whole schematic; they can only have changed together with a sheet.
         if (schematic.PartsModified || schematic.Sheets.Any(s => s.Modified))
@@ -68,6 +69,25 @@ public static class EagleSchematicWriter
     /// Writes a changed sheet. Whatever did not change (each net, the plain wires, each part) keeps the exact XML
     /// it was read from, so the file only differs from the original where something was edited.
     /// </summary>
+    // Approved ERC findings, the last section of the schematic. Entries that stay keep their XML.
+    private static void WriteApproved(XElement schematicElement, IReadOnlyList<string> approved)
+    {
+        var errors = schematicElement.Element("errors");
+        var existing = errors?.Elements("approved").ToList() ?? [];
+        if (existing.Select(e => (string?)e.Attribute("hash") ?? "").SequenceEqual(approved))
+            return;
+        if (approved.Count == 0)
+        {
+            errors?.Remove();
+            return;
+        }
+        errors ??= GetOrAdd(schematicElement, "errors", "description", "libraries", "attributes", "variantdefs", "classes", "modules", "groups", "parts", "sheets");
+        foreach (var e in existing.Where(e => !approved.Contains((string?)e.Attribute("hash") ?? "")))
+            e.Remove();
+        var kept = existing.Select(e => (string?)e.Attribute("hash") ?? "").Where(approved.Contains).ToHashSet();
+        errors.Add(approved.Where(h => !kept.Contains(h)).Select(h => new XElement("approved", new XAttribute("hash", h))));
+    }
+
     // The description is the first child in Eagle's DTD. It is only touched when it changed.
     private static void WriteDescription(XElement parent, string description)
     {

@@ -15,6 +15,9 @@ public sealed class Gate
 {
     public required string Name { get; init; }
     public required string Symbol { get; init; }
+
+    /// <summary>Eagle's add level: next, must, always, can or request. A "must" gate has to be placed.</summary>
+    public string AddLevel { get; init; } = "next";
 }
 
 public sealed class Device

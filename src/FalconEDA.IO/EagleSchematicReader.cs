@@ -33,6 +33,7 @@ public static class EagleSchematicReader
 
         var schematic = new Schematic();
         schematic.Description = (string?)schematicElement.Element("description") ?? "";
+        schematic.ApprovedErc.AddRange(schematicElement.Element("errors")?.Elements("approved").Select(a => Str(a, "hash")) ?? []);
         schematic.Layers.AddRange(ReadLayers(drawing));
         if (schematic.Layers.Count == 0)
             schematic.Layers.AddRange(Schematic.DefaultLayers());
@@ -133,7 +134,7 @@ public static class EagleSchematicReader
                 Source = ds,
             };
             foreach (var gate in ds.Element("gates")?.Elements("gate") ?? [])
-                deviceSet.Gates[Str(gate, "name")] = new Gate { Name = Str(gate, "name"), Symbol = Str(gate, "symbol") };
+                deviceSet.Gates[Str(gate, "name")] = new Gate { Name = Str(gate, "name"), Symbol = Str(gate, "symbol"), AddLevel = Str(gate, "addlevel", "next") };
             foreach (var d in ds.Element("devices")?.Elements("device") ?? [])
             {
                 var device = new Device { Name = Str(d, "name") };

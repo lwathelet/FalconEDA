@@ -89,6 +89,9 @@
                 <MenuItem Header="_Rectangle" Command="{Binding RunTextCommand}" CommandParameter="RECT" />
                 <MenuItem Header="_Polygon" Command="{Binding RunTextCommand}" CommandParameter="POLYGON" />
             </MenuItem>
+            <MenuItem Header="_Tools">
+                <MenuItem Header="_ERC (electrical rule check)" Command="{Binding RunTextCommand}" CommandParameter="ERC" />
+            </MenuItem>
             <MenuItem Header="_Options">
                 <MenuItem Header="_Assign..." Click="OnAssign" />
                 <MenuItem Header="_Library folders..." Click="OnLibraryFolders" />
@@ -414,6 +417,13 @@
                 <Button Classes="palette" ToolTip.Tip="Rectangle: two corners (RECT)" Command="{Binding RunTextCommand}" CommandParameter="RECT">
                     <Canvas Width="24" Height="24">
                         <Path Data="M4,6 H20 V18 H4 Z" Fill="#DDE7F3" Stroke="#2B6CB0" StrokeThickness="1.6" />
+                    </Canvas>
+                </Button>
+
+                <Button Classes="palette" ToolTip.Tip="Electrical rule check (ERC)" Command="{Binding RunTextCommand}" CommandParameter="ERC">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M2,9 H8 M8,5 V13 M8,5 L15,9 L8,13" Stroke="#495057" StrokeThickness="1.5" StrokeJoin="Round" />
+                        <Path Data="M12,18 L15.5,21.5 L22,13" Stroke="#2F9E44" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round" />
                     </Canvas>
                 </Button>
             </WrapPanel>

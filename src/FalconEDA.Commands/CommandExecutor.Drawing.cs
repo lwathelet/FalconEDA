@@ -234,6 +234,18 @@ public static partial class CommandExecutor
         editor.NotifyChanged();
     }
 
+    // ERC: checks the connections of the whole schematic and lists what it finds.
+    private static string ErcCommand(Editor editor, Command command)
+    {
+        var issues = Erc.Check(editor.Schematic);
+        editor.ReportErc(issues);
+        var open = issues.Where(i => !i.Approved).ToList();
+        var errors = open.Count(i => i.Severity == ErcSeverity.Error);
+        var approved = issues.Count - open.Count;
+        var text = open.Count == 0 ? "ERC: no errors, no warnings" : $"ERC: {errors} error(s), {open.Count - errors} warning(s)";
+        return approved > 0 ? $"{text}, {approved} approved" : text;
+    }
+
     // PAINT: copies the style of one object to others, like the format painter of a word processor:
     // line width and style between lines, arcs, circles and polygons, text size between texts.
     private static string PaintCommand(Editor editor, Command command) => StartTool(editor, new PaintTool(editor));

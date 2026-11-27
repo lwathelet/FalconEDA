@@ -69,6 +69,8 @@ public sealed class EditorCanvas : Control
     /// <summary>The cursor position in drawing space, snapped to the grid.</summary>
     public event Action<CorePoint>? CursorMoved;
 
+    private static readonly Pen MarkerPen = new(Brushes.OrangeRed, 2);
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -79,11 +81,13 @@ public sealed class EditorCanvas : Control
         {
             oldEditor.Changed -= OnEditorChanged;
             oldEditor.ZoomRequested -= OnZoomRequested;
+            oldEditor.CenterRequested -= CenterOn;
         }
         if (change.NewValue is Editor newEditor)
         {
             newEditor.Changed += OnEditorChanged;
             newEditor.ZoomRequested += OnZoomRequested;
+            newEditor.CenterRequested += CenterOn;
         }
         OnEditorChanged();
     }
@@ -131,6 +135,16 @@ public sealed class EditorCanvas : Control
             _autoFit = true;
             Fit();
         }
+    }
+
+    // Brings a point into the middle of the view, zooming in so about 60 mm around it are seen.
+    private void CenterOn(CorePoint p)
+    {
+        _autoFit = false;
+        if (Bounds.Width > 0 && Bounds.Height > 0)
+            _scale = Math.Max(_scale, Math.Min(Bounds.Width, Bounds.Height) / 60);
+        _offset = new Point(Bounds.Width / 2 - p.X * _scale, Bounds.Height / 2 + p.Y * _scale);
+        InvalidateVisual();
     }
 
     private void ZoomAt(double factor, Point anchor)
@@ -216,6 +230,15 @@ public sealed class EditorCanvas : Control
 
         DrawBright(context, editor, view, editor.Highlight);
         DrawBright(context, editor, view, editor.Selection);
+        if (editor.Marker is { } marker)
+        {
+            var m = ToScreen(marker);
+            context.DrawEllipse(null, MarkerPen, m, 14, 14);
+            context.DrawLine(MarkerPen, m - new Vector(22, 0), m - new Vector(8, 0));
+            context.DrawLine(MarkerPen, m + new Vector(8, 0), m + new Vector(22, 0));
+            context.DrawLine(MarkerPen, m - new Vector(0, 22), m - new Vector(0, 8));
+            context.DrawLine(MarkerPen, m + new Vector(0, 8), m + new Vector(0, 22));
+        }
         if (_dragRect is { } rect)
             context.DrawRectangle(null, SelectionRectPen, rect);
     }

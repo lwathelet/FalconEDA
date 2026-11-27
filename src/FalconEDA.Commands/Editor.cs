@@ -109,6 +109,7 @@ public sealed class Editor
         Tool = null;
         Selection.Clear();
         Highlight.Clear();
+        Marker = null;
         _undo.Clear();
         _redo.Clear();
         NotifyChanged();
@@ -125,6 +126,7 @@ public sealed class Editor
         Tool?.Cancel();
         Selection.Clear();
         Highlight.Clear();
+        Marker = null;
         SheetIndex = index;
         NotifyChanged();
         RequestZoom(null);
@@ -150,6 +152,7 @@ public sealed class Editor
         Tool = null;
         Selection.Clear();
         Highlight.Clear();
+        Marker = null;
         Schematic.RemoveSheet(index);
         ForgetUndo();
         SheetIndex = Math.Clamp(index <= SheetIndex ? SheetIndex - 1 : SheetIndex, 0, Schematic.Sheets.Count - 1);
@@ -191,9 +194,31 @@ public sealed class Editor
 
     public void ClearHighlight()
     {
-        if (Highlight.IsEmpty)
+        if (Highlight.IsEmpty && Marker is null)
             return;
         Highlight.Clear();
+        Marker = null;
+        NotifyChanged();
+    }
+
+    /// <summary>A point marked on the current sheet (an ERC finding); Esc clears it.</summary>
+    public Point? Marker { get; private set; }
+
+    /// <summary>Raised to bring a point of the current sheet into the middle of the view.</summary>
+    public event Action<Point>? CenterRequested;
+
+    /// <summary>Raised by ERC with its findings, for the app to list.</summary>
+    public event Action<IReadOnlyList<ErcIssue>>? ErcResultsReady;
+
+    public void ReportErc(IReadOnlyList<ErcIssue> issues) => ErcResultsReady?.Invoke(issues);
+
+    /// <summary>Shows the sheet, marks the point and centres the view on it.</summary>
+    public void ShowPoint(int sheet, Point p)
+    {
+        if (sheet >= 0 && sheet < Schematic.Sheets.Count)
+            ShowSheet(sheet);
+        Marker = p;
+        CenterRequested?.Invoke(p);
         NotifyChanged();
     }
 
@@ -238,5 +263,6 @@ public sealed class Editor
         // Undo restores copies of the objects, so the old group no longer refers to anything on the sheet.
         Selection.Clear();
         Highlight.Clear();
+        Marker = null;
     }
 }

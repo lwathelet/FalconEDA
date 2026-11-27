@@ -20,6 +20,7 @@ public static partial class CommandExecutor
         ["DELETE"] = Delete,
         ["DESCRIPTION"] = DescriptionCommand,
         ["DISPLAY"] = Display,
+        ["ERC"] = ErcCommand,
         ["EDIT"] = Edit,
         ["GRID"] = Grid,
         ["GROUP"] = Group,

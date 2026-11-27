@@ -319,7 +319,7 @@ public partial class MainViewModel : ViewModelBase
         {
             tool.Cancel();
         }
-        else if (!Editor.Highlight.IsEmpty)
+        else if (!Editor.Highlight.IsEmpty || Editor.Marker is not null)
         {
             Editor.ClearHighlight();
         }
