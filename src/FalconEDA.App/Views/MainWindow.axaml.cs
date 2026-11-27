@@ -40,6 +40,13 @@ public partial class MainWindow : Window
             {
                 vm.SaveAsRequested += async () => await SaveAsAsync();
                 vm.Editor.AddDialogRequested += async filter => await ChoosePartAsync(filter);
+                vm.Editor.ReplaceDialogRequested += async () =>
+                {
+                    var choice = await new AddPartDialog(vm.Libraries, null) { Title = "REPLACE: the new device" }.ShowDialog<string?>(this);
+                    if (choice is not null)
+                        vm.RunTextCommand.Execute($"REPLACE {Quote(choice)}");
+                    CommandBox.Focus();
+                };
                 vm.Editor.ValueDialogRequested += async part => await ChooseValueAsync(part);
                 vm.Editor.RenameRequested += async request => await RenameAsync(request);
                 vm.RemoveSheetRequested += async (number, name) => await RemoveSheetAsync(number, name);

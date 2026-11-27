@@ -43,6 +43,7 @@ public static partial class CommandExecutor
         ["PRINT"] = (editor, _) => { editor.RequestPrint(); return ""; },
         ["REDO"] = Redo,
         ["REMOVE"] = Remove,
+        ["REPLACE"] = Replace,
         ["REPOSITION"] = RepositionCommand,
         ["ROTATE"] = Rotate,
         ["SET"] = Set,

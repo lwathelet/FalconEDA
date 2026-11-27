@@ -82,6 +82,11 @@ public sealed class Editor
 
     public void RequestAddDialog(string? filter) => AddDialogRequested?.Invoke(filter);
 
+    /// <summary>Raised by REPLACE without a device: the app shows the parts browser and runs REPLACE with the choice.</summary>
+    public event Action? ReplaceDialogRequested;
+
+    public void RequestReplaceDialog() => ReplaceDialogRequested?.Invoke();
+
     /// <summary>Raised by VALUE for a part: the app shows the table of the part's values.</summary>
     public event Action<string>? ValueDialogRequested;
 

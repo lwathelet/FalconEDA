@@ -74,6 +74,7 @@
                 <MenuItem Header="Spli_t wire" Command="{Binding RunTextCommand}" CommandParameter="SPLIT" />
                 <MenuItem Header="Copy st_yle" Command="{Binding RunTextCommand}" CommandParameter="PAINT" />
                 <MenuItem Header="C_hange property" Click="OnChangeMenu" />
+                <MenuItem Header="Re_place device..." Command="{Binding RunTextCommand}" CommandParameter="REPLACE" />
                 <MenuItem Header="_Description..." Command="{Binding RunTextCommand}" CommandParameter="DESCRIPTION" />
                 <MenuItem Header="D_NP" Command="{Binding RunTextCommand}" CommandParameter="CHANGE DNP ON" />
                 <MenuItem Header="Populate (no DNP)" Command="{Binding RunTextCommand}" CommandParameter="CHANGE DNP OFF" />

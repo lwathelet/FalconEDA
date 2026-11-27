@@ -189,6 +189,29 @@ public sealed partial class Schematic
     /// </summary>
     public Part AddPart(Library from, DeviceSet deviceSet, string device, string technology, string? name = null)
     {
+        var key = ImportDeviceSet(from, deviceSet);
+        var library = Libraries[key];
+
+        if (name is not null && Parts.ContainsKey(name))
+            throw new ArgumentException($"There is already a part called {name}.", nameof(name));
+        var part = new Part
+        {
+            Name = name ?? NextPartName(library.DeviceSets[deviceSet.Name].Prefix),
+            LibraryKey = key,
+            DeviceSet = deviceSet.Name,
+            Device = device,
+            Technology = technology,
+        };
+        Parts[part.Name] = part;
+        return part;
+    }
+
+    /// <summary>
+    /// Brings a device set from a library file into the schematic's copy of that library, with its symbols and the
+    /// layers it needs, as ADD and REPLACE do. Returns the library's key.
+    /// </summary>
+    public string ImportDeviceSet(Library from, DeviceSet deviceSet)
+    {
         var key = Library.Key(from.Name, from.Urn);
         if (!Libraries.TryGetValue(key, out var library))
         {
@@ -212,19 +235,94 @@ public sealed partial class Schematic
             var index = Layers.FindIndex(o => o.Number > layer.Number);
             Layers.Insert(index < 0 ? Layers.Count : index, copy);
         }
+        return key;
+    }
 
-        if (name is not null && Parts.ContainsKey(name))
-            throw new ArgumentException($"There is already a part called {name}.", nameof(name));
-        var part = new Part
+    /// <summary>
+    /// REPLACE: the part uses another device, keeping its name, place and connections. Its gates are swapped for
+    /// the new device's in order (a gate of the same name first); each connected pin goes to the new pin of the same
+    /// name, or else to the one in the same place. A value the new device cannot take is dropped (its name becomes
+    /// the value), as are gates the new device does not have. Returns the pins that lost their connection.
+    /// </summary>
+    public IReadOnlyList<string> ReplaceDevice(string partName, Library from, DeviceSet deviceSet, string device, string technology)
+    {
+        var old = Parts[partName];
+        var key = ImportDeviceSet(from, deviceSet);
+        var target = Libraries[key].DeviceSets[deviceSet.Name];
+        var replaced = new Part
         {
-            Name = name ?? NextPartName(library.DeviceSets[deviceSet.Name].Prefix),
+            Name = old.Name,
             LibraryKey = key,
-            DeviceSet = deviceSet.Name,
+            DeviceSet = target.Name,
             Device = device,
             Technology = technology,
+            Value = target.UserValue ? old.Value : null,
         };
-        Parts[part.Name] = part;
-        return part;
+        foreach (var (name, value) in old.Attributes)
+            replaced.Attributes[name] = value;
+
+        var lost = new List<string>();
+        foreach (var sheet in Sheets)
+        {
+            var instances = sheet.Instances.Where(i => i.Part == partName).ToList();
+            if (instances.Count == 0)
+                continue;
+            // Where every pin of the old gates is, and the nets they were on.
+            var before = instances.SelectMany(i => Resolve(i) is { Symbol: var symbol }
+                ? symbol.Pins.Select(p => (Ref: new PinRef(partName, i.Gate, p.Name), At: i.Transform.Apply(p.Position)))
+                : []).ToList();
+            var netOf = before.ToDictionary(b => b.Ref, b => sheet.Nets.FirstOrDefault(n => n.PinRefs.Contains(b.Ref)));
+
+            var freeGates = target.Gates.Values.ToList();
+            var placed = new List<Instance>();
+            foreach (var instance in instances)
+            {
+                sheet.Instances.Remove(instance);
+                var gate = freeGates.FirstOrDefault(g => g.Name == instance.Gate) ?? freeGates.FirstOrDefault();
+                if (gate is null)
+                    continue;
+                freeGates.Remove(gate);
+                var copy = new Instance
+                {
+                    Part = partName,
+                    Gate = gate.Name,
+                    Position = instance.Position,
+                    Rotation = instance.Rotation,
+                };
+                sheet.Instances.Add(copy);
+                placed.Add(copy);
+            }
+            Parts[partName] = replaced;
+
+            var after = placed.SelectMany(i => Resolve(i) is { Symbol: var symbol }
+                ? symbol.Pins.Select(p => (Ref: new PinRef(partName, i.Gate, p.Name), At: i.Transform.Apply(p.Position)))
+                : []).ToList();
+            foreach (var net in sheet.Nets)
+                net.PinRefs.RemoveAll(r => r.Part == partName);
+            var taken = new HashSet<PinRef>();
+            foreach (var (pin, at) in before)
+            {
+                if (netOf[pin] is not { } net)
+                    continue;
+                var name = pin.Pin;
+                var match = after.FirstOrDefault(a => !taken.Contains(a.Ref) && a.Ref.Pin == name);
+                if (match.Ref is null)
+                    match = after.FirstOrDefault(a => !taken.Contains(a.Ref) && GeometryMath.SamePoint(a.At, at));
+                if (match.Ref is null)
+                {
+                    lost.Add($"{pin.Gate}.{pin.Pin} ({net.Name})");
+                    continue;
+                }
+                taken.Add(match.Ref);
+                net.PinRefs.Add(match.Ref);
+                // A pin that moved keeps its connection with a wire to where it is now.
+                if (!GeometryMath.SamePoint(match.At, at))
+                    net.Wires.Add(new Wire { From = at, To = match.At, Width = Sheet.DefaultNetWidth, Layer = Sheet.NetLayer });
+            }
+            sheet.Modified = true;
+        }
+        PartsModified = true;
+        return lost;
     }
 
     /// <summary>The first free name with this prefix: R1, R2... Without a prefix, U$1, U$2...</summary>

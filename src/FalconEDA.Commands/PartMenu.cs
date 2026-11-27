@@ -21,6 +21,7 @@ public static class PartMenu
         ("Show", "SHOW"),
         ("Smash", "SMASH"),
         ("Restore position", "REPOSITION"),
+        ("Replace...", "REPLACE"),
         ("Value...", "VALUE"),
         ("Copy style", "PAINT"),
     ];
@@ -37,6 +38,14 @@ public static class PartMenu
         // The command is for this part, not for the group.
         editor.Selection.Clear();
         var previous = editor.Tool;
+
+        // REPLACE asks for the device; the part is selected so the answer replaces it.
+        if (command == "REPLACE")
+        {
+            editor.Selection.Instances.Add(instance);
+            editor.NotifyChanged();
+            return CommandExecutor.Execute(editor, CommandParser.Parse("REPLACE")[0]);
+        }
 
         if (command == "MOVE")
         {

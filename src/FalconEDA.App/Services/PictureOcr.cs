@@ -83,6 +83,45 @@ public static class PictureOcr
         return lines;
     }
 
+    /// <summary>
+    /// The picture on the clipboard as PNG (a screenshot, an image copied from a PDF or a browser, or a copied
+    /// picture file), or null when there is none. Call it on the UI thread.
+    /// </summary>
+    public static async Task<byte[]?> PictureFromClipboardAsync()
+    {
+        var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+        Windows.Storage.Streams.IRandomAccessStream? stream = null;
+        if (content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap))
+        {
+            stream = await (await content.GetBitmapAsync()).OpenReadAsync();
+        }
+        else if (content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
+        {
+            var file = (await content.GetStorageItemsAsync()).OfType<Windows.Storage.StorageFile>()
+                .FirstOrDefault(f => f.FileType.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".tif" or ".tiff");
+            if (file is not null)
+                stream = await file.OpenReadAsync();
+        }
+        if (stream is null)
+            return null;
+        using (stream)
+        {
+            // Whatever the clipboard holds (often a bitmap), it is made a PNG for the preview and the reading.
+            var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+            using var bitmap = await decoder.GetSoftwareBitmapAsync(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
+            using var png = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+            var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, png);
+            encoder.SetSoftwareBitmap(bitmap);
+            await encoder.FlushAsync();
+            var bytes = new byte[png.Size];
+            png.Seek(0);
+            using var reader = new Windows.Storage.Streams.DataReader(png);
+            await reader.LoadAsync((uint)png.Size);
+            reader.ReadBytes(bytes);
+            return bytes;
+        }
+    }
+
     private static bool Overlaps(Rect a, Rect b) =>
         a.Min.X < b.Max.X && b.Min.X < a.Max.X && a.Min.Y < b.Max.Y && b.Min.Y < a.Max.Y;
 #else
@@ -90,5 +129,7 @@ public static class PictureOcr
 
     public static Task<IReadOnlyList<IReadOnlyList<OcrWord>>> ReadAsync(byte[] picture) =>
         throw new PlatformNotSupportedException("Reading pictures uses Windows' text recognition; on this system use the AI prompt.");
+
+    public static Task<byte[]?> PictureFromClipboardAsync() => Task.FromResult<byte[]?>(null);
 #endif
 }

@@ -42,6 +42,17 @@ public sealed class PinoutWindow : Window
 
         var open = new Button { Content = "Open picture..." };
         open.Click += async (_, _) => await OpenAsync();
+        var paste = new Button { Content = "Paste picture" };
+        ToolTip.SetTip(paste, "The picture on the clipboard: a screenshot (Win+Shift+S), or an image copied from a datasheet (Ctrl+V)");
+        paste.Click += async (_, _) => await PasteAsync();
+        KeyDown += async (_, e) =>
+        {
+            if (e.KeyModifiers == Avalonia.Input.KeyModifiers.Control && e.Key == Avalonia.Input.Key.V && e.Source is not TextBox)
+            {
+                e.Handled = true;
+                await PasteAsync();
+            }
+        };
         _read.IsEnabled = false;
         ToolTip.SetTip(_read, PictureOcr.IsAvailable
             ? "Reads the picture with Windows' text recognition, on this PC. Check the result: small or crowded drawings are read less well."
@@ -72,6 +83,7 @@ public sealed class PinoutWindow : Window
 
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 8) };
         toolbar.Children.Add(open);
+        toolbar.Children.Add(paste);
         toolbar.Children.Add(_read);
         toolbar.Children.Add(new Border { Width = 1, Background = Brushes.LightGray, Margin = new Thickness(4, 2) });
         toolbar.Children.Add(prompt);
@@ -106,7 +118,7 @@ public sealed class PinoutWindow : Window
             BorderBrush = Brushes.LightGray,
             BorderThickness = new Thickness(1),
             Background = Brushes.White,
-            Child = new Panel { Children = { new TextBlock { Text = "Open the pinout drawing of the datasheet (PNG, JPG...)", Opacity = 0.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, _picture } },
+            Child = new Panel { Children = { new TextBlock { Text = "Open or paste (Ctrl+V) the pinout drawing of the datasheet", Opacity = 0.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, _picture } },
         };
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,520"), ColumnSpacing = 12 };
@@ -141,7 +153,7 @@ public sealed class PinoutWindow : Window
         root.Children.Add(bottom);
         root.Children.Add(body);
         Content = root;
-        _status.Text = "Open the picture, then Read picture, or Copy AI prompt and paste the answer.";
+        _status.Text = "Open or paste the picture, then Read picture, or Copy AI prompt and paste the answer.";
     }
 
     private static Grid Row(Control number, Control name, Control side, Control direction, Control? delete)
@@ -183,6 +195,26 @@ public sealed class PinoutWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             _status.Text = "The picture could not be opened: " + ex.Message;
+        }
+    }
+
+    private async Task PasteAsync()
+    {
+        try
+        {
+            if (await PictureOcr.PictureFromClipboardAsync() is { } bytes)
+            {
+                ShowPicture(bytes);
+                _status.Text = "Picture pasted. Read picture (OCR), or Copy AI prompt.";
+            }
+            else
+            {
+                _status.Text = "The clipboard has no picture: copy one (Win+Shift+S takes a screenshot of the datasheet) and paste again.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "The picture could not be pasted: " + ex.Message;
         }
     }
 
