@@ -234,6 +234,28 @@ public static partial class CommandExecutor
         editor.NotifyChanged();
     }
 
+    // BOM shows the bill of materials; BOM 'file.csv' writes it as CSV (next to the schematic when no folder is given).
+    private static string BomCommand(Editor editor, Command command)
+    {
+        switch (command.Arguments)
+        {
+            case []:
+                editor.RequestBom();
+                return "";
+            case [var file]:
+                var path = ArgumentText(file);
+                if (!Path.IsPathRooted(path) && editor.FilePath is { } schematicPath)
+                    path = Path.Combine(Path.GetDirectoryName(schematicPath) ?? "", path);
+                if (Path.GetExtension(path).Length == 0)
+                    path += ".csv";
+                var rows = Bom.Build(editor.Schematic);
+                File.WriteAllText(path, Bom.ToCsv(rows), new System.Text.UTF8Encoding(true));
+                return $"BOM: {rows.Count} line(s), {rows.Sum(r => r.Quantity)} part(s) written to {path}";
+            default:
+                throw new CommandException("BOM: use BOM, or BOM 'file.csv' to write it.");
+        }
+    }
+
     // ERC: checks the connections of the whole schematic and lists what it finds.
     private static string ErcCommand(Editor editor, Command command)
     {

@@ -13,18 +13,92 @@ namespace FalconEDA.IO;
 public static class EagleXml
 {
     /// <summary>How the file was written, kept on its document: line ending, and whether it had a doctype.</summary>
-    private sealed record SourceFormat(string NewLine, bool HasDoctype);
+    private sealed record SourceFormat(string NewLine, bool HasDoctype, bool EndsWithNewLine = true, bool HasDeclaration = true);
+
+    // Line breaks and tabs inside attribute values (Eagle writes them as they are, e.g. at the end of an MNF)
+    // would become spaces when read, as XML demands. They are read as these private characters instead and
+    // written back as they were.
+    private const char LineFeed = '', CarriageReturn = '', Tab = '';
+
+    /// <summary>An attribute value as written in the file: the kept line breaks and tabs turned back.</summary>
+    public static string Unprotect(string value) =>
+        value.IndexOfAny([LineFeed, CarriageReturn, Tab]) < 0
+            ? value
+            : value.Replace(LineFeed, '\n').Replace(CarriageReturn, '\r').Replace(Tab, '\t');
 
     public static XDocument Load(Stream stream)
     {
-        var format = DetectFormat(stream);
+        var bytes = new MemoryStream();
+        stream.CopyTo(bytes);
+        bytes.Position = 0;
+        var format = DetectFormat(bytes);
 
         // Eagle files declare <!DOCTYPE eagle SYSTEM "eagle.dtd">; the DTD file is not needed to read them.
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null };
-        using var reader = XmlReader.Create(stream, settings);
+        using var reader = XmlReader.Create(new MemoryStream(ProtectAttributeWhitespace(bytes.ToArray())), settings);
         var document = XDocument.Load(reader);
         document.AddAnnotation(format);
         return document;
+    }
+
+    // Replaces line breaks and tabs inside attribute values with references to the private characters above.
+    // Works on the bytes, so whatever encoding the file declares is still read by the XML reader.
+    private static byte[] ProtectAttributeWhitespace(byte[] data)
+    {
+        List<byte>? result = null;
+        var copiedTo = 0;
+        var i = 0;
+        bool At(string s) => i + s.Length <= data.Length && s.Select((c, k) => data[i + k] == c).All(b => b);
+        void SkipTo(string end)
+        {
+            while (i < data.Length && !At(end))
+                i++;
+            i += end.Length;
+        }
+
+        while (i < data.Length)
+        {
+            if (data[i] != '<')
+            {
+                i++;
+                continue;
+            }
+            if (At("<!--")) { SkipTo("-->"); continue; }
+            if (At("<![CDATA[")) { SkipTo("]]>"); continue; }
+            if (At("<?")) { SkipTo("?>"); continue; }
+            if (At("<!")) { SkipTo(">"); continue; }
+
+            // Inside a tag: only quoted attribute values are looked at.
+            byte quote = 0;
+            for (i++; i < data.Length; i++)
+            {
+                var b = data[i];
+                if (quote == 0)
+                {
+                    if (b == '>')
+                        break;
+                    if (b is (byte)'"' or (byte)'\'')
+                        quote = b;
+                }
+                else if (b == quote)
+                {
+                    quote = 0;
+                }
+                else if (b is (byte)'\n' or (byte)'\r' or (byte)'\t')
+                {
+                    result ??= new List<byte>(data.Length + 64);
+                    result.AddRange(data.AsSpan(copiedTo, i - copiedTo).ToArray());
+                    var code = b == '\n' ? LineFeed : b == '\r' ? CarriageReturn : Tab;
+                    result.AddRange(Encoding.ASCII.GetBytes($"&#x{(int)code:X};"));
+                    copiedTo = i + 1;
+                }
+            }
+            i++;
+        }
+        if (result is null)
+            return data;
+        result.AddRange(data.AsSpan(copiedTo).ToArray());
+        return result.ToArray();
     }
 
     /// <summary>A copy to change and save, keeping how the original file was written.</summary>
@@ -69,9 +143,13 @@ public static class EagleXml
         // .NET writes "<a b="c" />"; Eagle writes "<a b="c"/>". Inside text and attribute values '>' is
         // always escaped, so " />" only occurs at the end of empty elements.
         text.Replace(" />", "/>");
+        text.Replace(LineFeed, '\n').Replace(CarriageReturn, '\r').Replace(Tab, '\t');
 
-        var declaration = document.Declaration?.ToString() ?? "<?xml version=\"1.0\" encoding=\"utf-8\"?>";
-        stream.Write(new UTF8Encoding(false).GetBytes(declaration + newLine + text + newLine));
+        // Files written by other tools may lack the declaration, or the line break at the end; they keep that.
+        var declaration = format.HasDeclaration
+            ? (document.Declaration?.ToString() ?? "<?xml version=\"1.0\" encoding=\"utf-8\"?>") + newLine
+            : "";
+        stream.Write(new UTF8Encoding(false).GetBytes(declaration + text + (format.EndsWithNewLine ? newLine : "")));
     }
 
     private static SourceFormat DetectFormat(Stream stream)
@@ -84,6 +162,14 @@ public static class EagleXml
         stream.Position = start;
         var newLine = Array.IndexOf(buffer, (byte)'\n', 0, count);
         var hasDoctype = Encoding.UTF8.GetString(buffer, 0, count).Contains("<!DOCTYPE", StringComparison.Ordinal);
-        return new SourceFormat(newLine > 0 && buffer[newLine - 1] == (byte)'\r' ? "\r\n" : "\n", hasDoctype);
+        var endsWithNewLine = true;
+        if (stream.Length > 0)
+        {
+            stream.Position = stream.Length - 1;
+            endsWithNewLine = stream.ReadByte() == '\n';
+            stream.Position = start;
+        }
+        var hasDeclaration = Encoding.UTF8.GetString(buffer, 0, count).TrimStart('﻿', ' ', '\t', '\r', '\n').StartsWith("<?xml", StringComparison.Ordinal);
+        return new SourceFormat(newLine > 0 && buffer[newLine - 1] == (byte)'\r' ? "\r\n" : "\n", hasDoctype, endsWithNewLine, hasDeclaration);
     }
 }

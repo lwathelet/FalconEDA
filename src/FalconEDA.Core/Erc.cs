@@ -137,6 +137,8 @@ public static class Erc
                     Warning($"Pin {info.Name} lies on net {net.Name} but is not connected to it", s, info.Position);
             }
 
+            CheckNetNames(schematic, s, Warning);
+
             // The end of a wire of one net on a wire of another: two nets that look joined.
             for (var i = 0; i < sheet.Nets.Count; i++)
             {
@@ -188,6 +190,74 @@ public static class Erc
             schematic.ApprovedErc.Remove(issue.Key);
         schematic.PartsModified = true;
     }
+
+    /// <summary>What the net name check confirms when it finds nothing, as Eagle's "Board and schematic are consistent".</summary>
+    public const string NetNamesReadable = "Net names and pins are not superimposed and readable";
+
+    /// <summary>Whether a finding comes from the net name check.</summary>
+    public static bool IsNetNameIssue(ErcIssue issue) => issue.Message.StartsWith("Net name ", StringComparison.Ordinal);
+
+    /// <summary>The smallest net name (label) that stays readable on paper: 1.27 mm (0.05 inch).</summary>
+    public const double MinimumLabelSize = 1.27;
+
+    // Net names must be readable: not on top of pins, pin names, part texts or other net names, and not too small.
+    private static void CheckNetNames(Schematic schematic, int sheetIndex, Action<string, int, Point> warning)
+    {
+        var view = SheetView.Build(schematic, sheetIndex);
+        var sheet = schematic.Sheets[sheetIndex];
+        // Pin information (layer 93) is hidden; its texts do not count.
+        var texts = view.Texts.Where(t => t.Layer != 93).ToList();
+        // A little smaller than the estimated box, so texts that only touch are not reported.
+        var labels = texts.Where(t => t.Owner is Label).ToList();
+        var symbolLines = view.Wires.Where(w => w.Layer == Sheet.SymbolLayer).ToList();
+
+        foreach (var label in labels)
+        {
+            var at = label.Position;
+            if (label.Size < MinimumLabelSize - 1e-6)
+                warning($"Net name {label.Value} is too small to read ({label.Size:0.###} mm, at least {MinimumLabelSize} mm)", sheetIndex, at);
+
+            var box = label.Corners(label.Size * 0.15);
+            var other = texts.FirstOrDefault(t => !ReferenceEquals(t, label) && Overlap(box, t.Corners(t.Size * 0.15))
+                && !(t.Owner is Label && string.CompareOrdinal(t.Value + t.Position, label.Value + label.Position) < 0));
+            if (other is not null)
+            {
+                var what = other.Owner is Label ? $"net name {other.Value}" : $"the text {other.Value}";
+                var part = sheet.InstanceAt(other.Position, 0.5) is { } instance ? $" of {instance.Part}" : "";
+                warning($"Net name {label.Value} overlaps {what}{(other.Owner is Label ? "" : part)}", sheetIndex, at);
+                continue;
+            }
+
+            if (symbolLines.FirstOrDefault(w => Crosses(box, w.From, w.To)) is { } line)
+            {
+                var part = sheet.InstanceAt(new Point((line.From.X + line.To.X) / 2, (line.From.Y + line.To.Y) / 2), 0.5);
+                warning($"Net name {label.Value} lies over {(part is null ? "a part" : part.Part)} (its pins or drawing)", sheetIndex, at);
+            }
+        }
+    }
+
+    // Two convex boxes overlap when no edge direction of either separates them.
+    private static bool Overlap(IReadOnlyList<Point> a, IReadOnlyList<Point> b)
+    {
+        foreach (var box in new[] { a, b })
+        {
+            for (var i = 0; i < box.Count; i++)
+            {
+                var p = box[i];
+                var q = box[(i + 1) % box.Count];
+                var normal = new Point(q.Y - p.Y, p.X - q.X);
+                double Project(Point v) => v.X * normal.X + v.Y * normal.Y;
+                var (minA, maxA) = (a.Min(Project), a.Max(Project));
+                var (minB, maxB) = (b.Min(Project), b.Max(Project));
+                if (maxA <= minB || maxB <= minA)
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool Crosses(IReadOnlyList<Point> box, Point from, Point to) =>
+        Overlap(box, GeometryMath.SamePoint(from, to) ? [from, from, from, from] : [from, to]);
 
     private static (int Sheet, Point Position) FirstPlacement(Schematic schematic, string part)
     {

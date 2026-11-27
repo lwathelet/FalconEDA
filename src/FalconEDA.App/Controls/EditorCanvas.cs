@@ -66,6 +66,30 @@ public sealed class EditorCanvas : Control
         set => SetValue(EditorProperty, value);
     }
 
+    /// <summary>
+    /// Printing: draws <see cref="PrintSheet"/> on white, without grid, origins, selection or tool, the whole sheet
+    /// fitted into the control (see <see cref="Printing"/>).
+    /// </summary>
+    public bool PrintMode { get; init; }
+
+    /// <summary>The sheet drawn when printing (0-based).</summary>
+    public int PrintSheet { get; init; }
+
+    /// <summary>Printing in black only; otherwise in the layer colours, with white and light ones made black.</summary>
+    public bool PrintBlack { get; init; } = true;
+
+    /// <summary>The extent of what is drawn on the sheet, in mm.</summary>
+    public FalconEDA.Core.Rect? DrawingBounds => View?.Bounds();
+
+    /// <summary>Printing: <paramref name="pixelsPerMm"/>, with the drawing's top left corner at <paramref name="topLeft"/>.</summary>
+    public void PlaceForPrint(double pixelsPerMm, Point topLeft)
+    {
+        _autoFit = false;
+        _scale = pixelsPerMm;
+        var bounds = DrawingBounds ?? new FalconEDA.Core.Rect(new CorePoint(0, 0), new CorePoint(0, 0));
+        _offset = new Point(topLeft.X - bounds.Min.X * _scale, topLeft.Y + bounds.Max.Y * _scale);
+    }
+
     /// <summary>The cursor position in drawing space, snapped to the grid.</summary>
     public event Action<CorePoint>? CursorMoved;
 
@@ -98,13 +122,31 @@ public sealed class EditorCanvas : Control
         InvalidateVisual();
     }
 
+    /// <summary>
+    /// Shows this drawing instead of a sheet (the library editor's previews), with these layers' colours,
+    /// fitted into the control. Wheel zoom and middle-button pan still work.
+    /// </summary>
+    public void ShowPreview(SheetView? preview, IEnumerable<Layer> layers)
+    {
+        _preview = preview;
+        _layers = layers.GroupBy(l => l.Number).ToDictionary(g => g.Key, g => g.First());
+        _view = null;
+        _autoFit = true;
+        Fit();
+        InvalidateVisual();
+    }
+
+    private SheetView? _preview;
+
     private SheetView? View
     {
         get
         {
+            if (_preview is not null)
+                return _preview;
             if (_view is null && Editor is { } editor)
             {
-                _view = SheetView.Build(editor.Schematic, editor.SheetIndex);
+                _view = SheetView.Build(editor.Schematic, PrintMode ? PrintSheet : editor.SheetIndex);
                 _layers = editor.Schematic.Layers.ToDictionary(l => l.Number);
             }
             return _view;
@@ -156,7 +198,9 @@ public sealed class EditorCanvas : Control
         InvalidateVisual();
     }
 
-    private void Fit()
+    private void Fit() => Fit(0.9);
+
+    private void Fit(double fill)
     {
         if (Bounds.Width <= 0 || Bounds.Height <= 0)
             return;
@@ -164,7 +208,7 @@ public sealed class EditorCanvas : Control
         var bounds = View?.Bounds() ?? new FalconEDA.Core.Rect(new CorePoint(0, 0), new CorePoint(250, 180));
         var width = Math.Max(bounds.Width, 10);
         var height = Math.Max(bounds.Height, 10);
-        _scale = Math.Min(Bounds.Width / width, Bounds.Height / height) * 0.9;
+        _scale = Math.Min(Bounds.Width / width, Bounds.Height / height) * fill;
         var center = new CorePoint((bounds.Min.X + bounds.Max.X) / 2, (bounds.Min.Y + bounds.Max.Y) / 2);
         _offset = new Point(Bounds.Width / 2 - center.X * _scale, Bounds.Height / 2 + center.Y * _scale);
         InvalidateVisual();
@@ -172,14 +216,33 @@ public sealed class EditorCanvas : Control
 
     private bool IsLayerVisible(int layer) => !_layers.TryGetValue(layer, out var l) || l.Visible;
 
-    private IBrush LayerBrush(int layer) =>
-        _layers.TryGetValue(layer, out var l) && l.Color >= 0 && l.Color < Palette.Length ? Palette[l.Color] : Brushes.White;
+    private IBrush LayerBrush(int layer)
+    {
+        var brush = _layers.TryGetValue(layer, out var l) && l.Color >= 0 && l.Color < Palette.Length ? Palette[l.Color] : Brushes.White;
+        if (!PrintMode)
+            return brush;
+        // On paper: black, or the layer colour unless it is too light to see on white.
+        if (PrintBlack || brush is not ISolidColorBrush { Color: var c } || c.R * 0.3 + c.G * 0.59 + c.B * 0.11 > 170)
+            return Brushes.Black;
+        return brush;
+    }
 
     public override void Render(DrawingContext context)
     {
-        context.DrawRectangle(Brushes.Black, null, new Rect(Bounds.Size));
+        context.DrawRectangle(PrintMode ? Brushes.White : Brushes.Black, null, new Rect(Bounds.Size));
+        if (_preview is not null)
+        {
+            DrawDrawing(context, _preview);
+            return;
+        }
         if (Editor is not { } editor || View is not { } view)
             return;
+
+        if (PrintMode)
+        {
+            DrawDrawing(context, view);
+            return;
+        }
 
         if (editor.Grid.Visible)
             DrawGrid(context, editor);
@@ -188,14 +251,7 @@ public sealed class EditorCanvas : Control
         context.DrawLine(OriginPen, origin - new Vector(6, 0), origin + new Vector(6, 0));
         context.DrawLine(OriginPen, origin - new Vector(0, 6), origin + new Vector(0, 6));
 
-        foreach (var polygon in view.Polygons.Where(p => IsLayerVisible(p.Layer)))
-            DrawPolygon(context, polygon);
-        foreach (var circle in view.Circles.Where(c => IsLayerVisible(c.Layer)))
-            DrawCircle(context, circle);
-        foreach (var wire in view.Wires.Where(w => IsLayerVisible(w.Layer)))
-            DrawWire(context, wire);
-        foreach (var text in view.Texts.Where(t => IsLayerVisible(t.Layer)))
-            DrawText(context, text);
+        DrawDrawing(context, view);
         // Each origin cross in the colour of its layer, as in Eagle.
         foreach (var (position, layer) in view.Origins.Where(o => IsLayerVisible(o.Layer)))
         {
@@ -241,6 +297,19 @@ public sealed class EditorCanvas : Control
         }
         if (_dragRect is { } rect)
             context.DrawRectangle(null, SelectionRectPen, rect);
+    }
+
+    // The drawing itself, on the visible layers.
+    private void DrawDrawing(DrawingContext context, SheetView view)
+    {
+        foreach (var polygon in view.Polygons.Where(p => IsLayerVisible(p.Layer)))
+            DrawPolygon(context, polygon);
+        foreach (var circle in view.Circles.Where(c => IsLayerVisible(c.Layer)))
+            DrawCircle(context, circle);
+        foreach (var wire in view.Wires.Where(w => IsLayerVisible(w.Layer)))
+            DrawWire(context, wire);
+        foreach (var text in view.Texts.Where(t => IsLayerVisible(t.Layer)))
+            DrawText(context, text);
     }
 
     /// <summary>The grid as thin lines; while they would be closer than a few pixels, only every second, fourth... is drawn.</summary>

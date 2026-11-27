@@ -42,8 +42,16 @@
                 <MenuItem x:Name="RecentMenu" Header="Open _recent" SubmenuOpened="OnRecentOpened">
                     <MenuItem Header="(none)" IsEnabled="False" />
                 </MenuItem>
+                <MenuItem Header="_Library">
+                    <MenuItem Header="_Open library..." Click="OnOpenLibrary" />
+                    <MenuItem Header="_New library" Click="OnNewLibrary" />
+                </MenuItem>
+                <Separator />
                 <MenuItem Header="_Save" InputGesture="Ctrl+S" Command="{Binding RunTextCommand}" CommandParameter="WRITE" />
                 <MenuItem Header="Save _As..." InputGesture="Ctrl+Shift+S" Click="OnSaveAs" />
+                <Separator />
+                <MenuItem Header="Print pre_view..." Click="OnPrint" />
+                <MenuItem Header="_Print..." InputGesture="Ctrl+P" Click="OnPrint" />
                 <Separator />
                 <MenuItem Header="E_xit" Click="OnExit" />
             </MenuItem>
@@ -91,6 +99,7 @@
             </MenuItem>
             <MenuItem Header="_Tools">
                 <MenuItem Header="_ERC (electrical rule check)" Command="{Binding RunTextCommand}" CommandParameter="ERC" />
+                <MenuItem Header="_BOM (bill of materials)..." Command="{Binding RunTextCommand}" CommandParameter="BOM" />
             </MenuItem>
             <MenuItem Header="_Options">
                 <MenuItem Header="_Assign..." Click="OnAssign" />
@@ -121,6 +130,15 @@
                     <Path Data="M12,4.5 V7.5" Stroke="#1F4E8C" StrokeThickness="1.5" />
                     <Path Data="M6,13 H18 V21 H6 Z" Fill="White" />
                     <Path Data="M8,16 H16 M8,18.5 H14" Stroke="#ADB5BD" StrokeThickness="1" />
+                </Canvas>
+            </Button>
+            <Button Classes="palette" ToolTip.Tip="Print (PRINT, Ctrl+P)" Command="{Binding RunTextCommand}" CommandParameter="PRINT">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M6,3 H18 V9 H6 Z" Fill="White" Stroke="#495057" StrokeThickness="1.3" />
+                    <Path Data="M2,9 H22 V18 H18 V15 H6 V18 H2 Z" Fill="#868E96" Stroke="#495057" StrokeThickness="1.3" StrokeJoin="Round" />
+                    <Path Data="M6,15 H18 V22 H6 Z" Fill="White" Stroke="#495057" StrokeThickness="1.3" />
+                    <Path Data="M8,18 H16 M8,20 H14" Stroke="#2B6CB0" StrokeThickness="1" />
+                    <Path Data="M18.5,11.5 A0.8,0.8 0 1 0 20.1,11.5 A0.8,0.8 0 1 0 18.5,11.5 Z" Fill="#40C057" />
                 </Canvas>
             </Button>
             <ComboBox ItemsSource="{Binding SheetNames}" SelectedIndex="{Binding SheetChoice}"
@@ -155,6 +173,21 @@
                     <Path Data="M15,15 L21,21" Stroke="#495057" StrokeThickness="3" StrokeLineCap="Round" />
                     <Path Data="M3,10 A7,7 0 1 0 17,10 A7,7 0 1 0 3,10 Z" Fill="#E7F0FB" Stroke="#2B6CB0" StrokeThickness="1.8" />
                     <Path Data="M7,10 H13" Stroke="#2B6CB0" StrokeThickness="2" StrokeLineCap="Round" />
+                </Canvas>
+            </Button>
+            <Border Width="1" Margin="6,4" Background="#CED4DA" />
+            <Button Classes="palette" ToolTip.Tip="Electrical rule check (ERC)" Command="{Binding RunTextCommand}" CommandParameter="ERC">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M2,9 H8 M8,5 V13 M8,5 L15,9 L8,13" Stroke="#495057" StrokeThickness="1.5" StrokeJoin="Round" />
+                    <Path Data="M12,18 L15.5,21.5 L22,13" Stroke="#2F9E44" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round" />
+                </Canvas>
+            </Button>
+            <Button Classes="palette" ToolTip.Tip="Bill of materials (BOM)" Command="{Binding RunTextCommand}" CommandParameter="BOM">
+                <Canvas Width="24" Height="24">
+                    <Path Data="M4,2 H16 L20,6 V22 H4 Z" Fill="White" Stroke="#495057" StrokeThickness="1.4" StrokeJoin="Round" />
+                    <Path Data="M16,2 V6 H20" Stroke="#495057" StrokeThickness="1.2" StrokeJoin="Round" />
+                    <Path Data="M7,9 H9 M7,13 H9 M7,17 H9" Stroke="#2B6CB0" StrokeThickness="2" StrokeLineCap="Round" />
+                    <Path Data="M11,9 H17 M11,13 H17 M11,17 H15" Stroke="#868E96" StrokeThickness="1.4" StrokeLineCap="Round" />
                 </Canvas>
             </Button>
         </StackPanel>

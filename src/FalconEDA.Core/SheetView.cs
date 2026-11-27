@@ -22,6 +22,23 @@ public sealed record TextPrimitive(string Value, Point Position, double Size, do
         var y = d.X * Math.Sin(a) + d.Y * Math.Cos(a);
         return x >= x0 - margin && x <= x0 + width + margin && y >= y0 - margin && y <= y0 + Size + margin;
     }
+
+    /// <summary>The corners of the text's box (estimated width, as <see cref="Contains"/>), in sheet coordinates.</summary>
+    public IReadOnlyList<Point> Corners(double shrink = 0)
+    {
+        var width = Math.Max(1, Overbar.Strip(Value).Split('\n').Max(l => l.Length)) * Size * 0.68;
+        var lines = Value.Split('\n').Length;
+        var height = Size * (1 + 1.5 * (lines - 1));
+        var x0 = Align.H switch { HAlign.Center => -width / 2, HAlign.Right => -width, _ => 0 };
+        var y0 = Align.V switch { VAlign.Center => -height / 2, VAlign.Top => -height, _ => 0 };
+        var a = Angle * Math.PI / 180;
+        Point Turn(double x, double y) => new(Position.X + x * Math.Cos(a) - y * Math.Sin(a), Position.Y + x * Math.Sin(a) + y * Math.Cos(a));
+        return
+        [
+            Turn(x0 + shrink, y0 + shrink), Turn(x0 + width - shrink, y0 + shrink),
+            Turn(x0 + width - shrink, y0 + height - shrink), Turn(x0 + shrink, y0 + height - shrink),
+        ];
+    }
 }
 
 /// <summary>
@@ -71,6 +88,42 @@ public sealed class SheetView
     {
         var view = new SheetView(new Schematic(), 0);
         view.AddGraphics(graphics, Transform.Identity, text => text);
+        return view;
+    }
+
+    /// <summary>A symbol with its pins, as the library editor shows it.</summary>
+    public static SheetView OfSymbol(Symbol symbol) => OfSymbols([(symbol, Transform.Identity, null)]);
+
+    /// <summary>A package's pads, SMDs, holes and drawing.</summary>
+    public static SheetView OfPackage(Package package) => OfGraphics(package.Drawing());
+
+    /// <summary>The gates of a device set side by side, each named above.</summary>
+    public static SheetView OfDeviceSet(Library library, DeviceSet deviceSet)
+    {
+        var placed = new List<(Symbol, Transform, string?)>();
+        var x = 0.0;
+        foreach (var gate in deviceSet.Gates.Values)
+        {
+            if (!library.Symbols.TryGetValue(gate.Symbol, out var symbol))
+                continue;
+            var bounds = OfSymbol(symbol).Bounds() ?? new Rect(new Point(0, 0), new Point(0, 0));
+            placed.Add((symbol, new Transform(new Point(x - bounds.Min.X, 0), default), deviceSet.Gates.Count > 1 ? gate.Name : null));
+            x += bounds.Width + 7.62;
+        }
+        return OfSymbols(placed);
+    }
+
+    private static SheetView OfSymbols(IReadOnlyList<(Symbol Symbol, Transform Transform, string? Label)> symbols)
+    {
+        var view = new SheetView(new Schematic(), 0);
+        foreach (var (symbol, transform, label) in symbols)
+        {
+            view.AddGraphics(symbol.Graphics, transform, text => text);
+            foreach (var pin in symbol.Pins)
+                view.AddPin(pin, transform, null, new PinRef("", "", pin.Name));
+            if (label is not null && OfGraphics(symbol.Graphics).Bounds() is { } b)
+                view.Texts.Add(new TextPrimitive(label, transform.Apply(new Point((b.Min.X + b.Max.X) / 2, b.Max.Y + 2.54)), 1.778, 0, new Align(HAlign.Center, VAlign.Bottom), NameLayer));
+        }
         return view;
     }
 

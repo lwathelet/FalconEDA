@@ -46,6 +46,8 @@ public partial class MainWindow : Window
                 vm.Editor.AttributeDialogRequested += async part => await EditAttributesAsync(part);
                 vm.Editor.DescriptionDialogRequested += async () => await EditDescriptionsAsync();
                 vm.Editor.ErcResultsReady += ShowErc;
+                vm.Editor.BomRequested += async () => await ShowBomAsync();
+                vm.Editor.PrintRequested += async () => await PrintAsync();
                 vm.Editor.InvokeRequested += async (part, gates) => await ChooseGateAsync(part, gates);
             }
         };
@@ -125,6 +127,10 @@ public partial class MainWindow : Window
                 vm.RunTextCommand.Execute("WRITE");
                 e.Handled = true;
                 break;
+            case Key.P:
+                vm.RunTextCommand.Execute("PRINT");
+                e.Handled = true;
+                break;
             case Key.Z:
                 vm.RunTextCommand.Execute("UNDO");
                 e.Handled = true;
@@ -184,6 +190,35 @@ public partial class MainWindow : Window
         }
         CommandBox.Focus();
     }
+
+    /// <summary>File, Library, Open library: a library file in the library editor (its own window).</summary>
+    private async void OnOpenLibrary(object? sender, RoutedEventArgs e)
+    {
+        var folder = ViewModel?.Settings.LibraryFolders.FirstOrDefault(System.IO.Directory.Exists);
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open library",
+            AllowMultiple = true,
+            FileTypeFilter = [new FilePickerFileType("Eagle library") { Patterns = ["*.lbr"] }],
+            SuggestedStartLocation = folder is null ? null : await StorageProvider.TryGetFolderFromPathAsync(folder),
+        });
+        foreach (var file in files)
+        {
+            if (file.TryGetLocalPath() is not { } path)
+                continue;
+            try
+            {
+                new LibraryWindow(FalconEDA.IO.LibraryDocument.Load(path)).Show();
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or System.Xml.XmlException or System.IO.InvalidDataException or UnauthorizedAccessException)
+            {
+                if (ViewModel is { } vm)
+                    vm.Status = $"Could not open {path}: {ex.Message}";
+            }
+        }
+    }
+
+    private void OnNewLibrary(object? sender, RoutedEventArgs e) => new LibraryWindow(FalconEDA.IO.LibraryDocument.New()).Show();
 
     private async void OnOpen(object? sender, RoutedEventArgs e)
     {
@@ -432,6 +467,28 @@ public partial class MainWindow : Window
     }
 
     /// <summary>INVOKE on a part with several gates left: which one to place.</summary>
+    /// <summary>File, Print (PRINT, Ctrl+P): the print window with its preview.</summary>
+    private async Task PrintAsync()
+    {
+        if (ViewModel is not { } vm)
+            return;
+        await new PrintDialog(vm.Editor, vm.Settings.Print).ShowDialog(this);
+        vm.Settings.Save();
+        CommandBox.Focus();
+    }
+
+    private async void OnPrint(object? sender, RoutedEventArgs e) => await PrintAsync();
+
+    /// <summary>BOM: the bill of materials, to save as CSV or copy into a spreadsheet.</summary>
+    private async Task ShowBomAsync()
+    {
+        if (ViewModel is not { } vm)
+            return;
+        var name = vm.Editor.FilePath is { } path ? System.IO.Path.GetFileNameWithoutExtension(path) : "untitled";
+        await new BomWindow(vm.Editor.Schematic, name).ShowDialog(this);
+        CommandBox.Focus();
+    }
+
     private ErcWindow? _ercWindow;
 
     /// <summary>ERC: lists the findings in a window that stays open beside the drawing.</summary>

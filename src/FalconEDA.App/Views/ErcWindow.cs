@@ -19,6 +19,7 @@ public sealed class ErcWindow : Window
 {
     private readonly ListBox _list;
     private readonly TextBlock _summary = new() { Margin = new Thickness(0, 0, 0, 6) };
+    private readonly TextBlock _netNames = new() { Margin = new Thickness(0, 0, 0, 6), FontWeight = FontWeight.SemiBold };
     private readonly Button _approve = new() { Content = "Approve", MinWidth = 100, IsEnabled = false };
 
     public ErcWindow(Action<ErcIssue> show, Action checkAgain, Action<ErcIssue, bool> approve)
@@ -82,6 +83,8 @@ public sealed class ErcWindow : Window
         buttons.Children.Add(close);
 
         var root = new DockPanel { Margin = new Thickness(12) };
+        DockPanel.SetDock(_netNames, Dock.Top);
+        root.Children.Add(_netNames);
         DockPanel.SetDock(_summary, Dock.Top);
         DockPanel.SetDock(buttons, Dock.Bottom);
         root.Children.Add(_summary);
@@ -98,6 +101,10 @@ public sealed class ErcWindow : Window
         var open = issues.Where(i => !i.Approved).ToList();
         var errors = open.Count(i => i.Severity == ErcSeverity.Error);
         var approved = issues.Count - open.Count;
+        // The checks that passed are said too, as Eagle says "Board and schematic are consistent".
+        var labelIssues = open.Count(Erc.IsNetNameIssue);
+        _netNames.Text = labelIssues == 0 ? "✔ " + Erc.NetNamesReadable : $"✖ Net names or pins are superimposed or unreadable ({labelIssues})";
+        _netNames.Foreground = labelIssues == 0 ? Brushes.ForestGreen : Brushes.Firebrick;
         _summary.Text = (open.Count == 0
             ? "No errors, no warnings."
             : $"{errors} error(s), {open.Count - errors} warning(s). Select one to see where it is.")

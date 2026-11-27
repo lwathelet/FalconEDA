@@ -118,6 +118,28 @@ public class ErcTests
     }
 
     [Fact]
+    public void Net_names_over_pins_or_other_names_and_too_small_net_names_are_warnings()
+    {
+        Place("U1", "BUF", new Point(0, 0));
+        Place("U2", "BUF", new Point(0, 20));
+        Wire("N1", P("U1", "Y"), P("U2", "A"));
+        Wire("N2", P("U2", "Y"), P("U1", "A"));
+        Place("SUP1", "VCC", new Point(40, 40));
+        Wire("VCC", P("SUP1", "VCC"));
+        Assert.Empty(Erc.Check(_schematic));
+
+        // On top of U1's input pin, and a tiny one far away.
+        _sheet.Nets.First(n => n.Name == "N2").Labels.Add(new Label { Position = new Point(-6, -0.3) });
+        _sheet.Nets.First(n => n.Name == "N1").Labels.Add(new Label { Position = new Point(100, 60), Size = 0.8 });
+
+        var issues = Erc.Check(_schematic);
+
+        Assert.Contains(issues, i => i.Message.StartsWith("Net name N2 ") && (i.Message.Contains("U1") || i.Message.Contains("overlaps")));
+        Assert.Contains(issues, i => i.Message.StartsWith("Net name N1 is too small to read"));
+        Assert.Equal(2, issues.Count);
+    }
+
+    [Fact]
     public void The_erc_command_reports_and_selecting_a_finding_marks_it()
     {
         var editor = new Editor();

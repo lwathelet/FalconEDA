@@ -84,7 +84,7 @@ public static class EagleSchematicReader
     }
 
     /// <summary>XML files start with '&lt;' (possibly after a byte order mark or whitespace); old binary files do not.</summary>
-    internal static IEnumerable<Layer> ReadLayers(XElement drawing) =>
+    public static IEnumerable<Layer> ReadLayers(XElement drawing) =>
         (drawing.Element("layers")?.Elements("layer") ?? []).Select(layer => new Layer
         {
             Number = Int(layer, "number"),
@@ -111,17 +111,20 @@ public static class EagleSchematicReader
     }
 
     /// <summary>Reads a library element; <paramref name="name"/> is used for library files, whose element has no name.</summary>
-    internal static Library ReadLibrary(XElement element, string? name = null)
+    public static Library ReadLibrary(XElement element, string? name = null)
     {
         var library = new Library { Name = name ?? Str(element, "name"), Urn = Str(element, "urn"), Source = element };
 
         foreach (var s in element.Element("symbols")?.Elements("symbol") ?? [])
         {
-            var symbol = new Symbol { Name = Str(s, "name"), Source = s };
-            ReadGraphics(s, symbol.Graphics);
-            foreach (var pin in s.Elements("pin"))
-                symbol.Pins.Add(ReadPin(pin));
+            var symbol = ReadSymbol(s);
             library.Symbols[symbol.Name] = symbol;
+        }
+
+        foreach (var p in element.Element("packages")?.Elements("package") ?? [])
+        {
+            var package = ReadPackage(p);
+            library.Packages[package.Name] = package;
         }
 
         foreach (var ds in element.Element("devicesets")?.Elements("deviceset") ?? [])
@@ -137,7 +140,7 @@ public static class EagleSchematicReader
                 deviceSet.Gates[Str(gate, "name")] = new Gate { Name = Str(gate, "name"), Symbol = Str(gate, "symbol"), AddLevel = Str(gate, "addlevel", "next") };
             foreach (var d in ds.Element("devices")?.Elements("device") ?? [])
             {
-                var device = new Device { Name = Str(d, "name") };
+                var device = new Device { Name = Str(d, "name"), Package = Str(d, "package") };
                 foreach (var connect in d.Element("connects")?.Elements("connect") ?? [])
                     device.Connects[(Str(connect, "gate"), Str(connect, "pin"))] = Str(connect, "pad");
                 foreach (var technology in d.Element("technologies")?.Elements("technology") ?? [])
@@ -153,6 +156,58 @@ public static class EagleSchematicReader
         }
 
         return library;
+    }
+
+    /// <summary>A package element: pads, SMDs, holes and drawing.</summary>
+    public static Package ReadPackage(XElement p)
+    {
+        var package = new Package { Name = Str(p, "name"), Description = (string?)p.Element("description") ?? "" };
+        ReadGraphics(p, package.Graphics);
+        foreach (var pad in p.Elements("pad"))
+        {
+            package.Pads.Add(new Pad
+            {
+                Name = Str(pad, "name"),
+                Position = Pt(pad, "x", "y"),
+                Drill = Dbl(pad, "drill"),
+                Diameter = Dbl(pad, "diameter"),
+                Rotation = Rotation.Parse((string?)pad.Attribute("rot")),
+                Shape = Str(pad, "shape", "round") switch
+                {
+                    "square" => PadShape.Square,
+                    "octagon" => PadShape.Octagon,
+                    "long" => PadShape.Long,
+                    "offset" => PadShape.Offset,
+                    _ => PadShape.Round,
+                },
+            });
+        }
+        foreach (var smd in p.Elements("smd"))
+        {
+            package.Smds.Add(new Smd
+            {
+                Name = Str(smd, "name"),
+                Position = Pt(smd, "x", "y"),
+                Width = Dbl(smd, "dx"),
+                Height = Dbl(smd, "dy"),
+                Layer = Int(smd, "layer", 1),
+                Rotation = Rotation.Parse((string?)smd.Attribute("rot")),
+                Roundness = Int(smd, "roundness"),
+            });
+        }
+        foreach (var hole in p.Elements("hole"))
+            package.Holes.Add((Pt(hole, "x", "y"), Dbl(hole, "drill")));
+        return package;
+    }
+
+    /// <summary>A symbol element: drawing and pins.</summary>
+    public static Symbol ReadSymbol(XElement s)
+    {
+        var symbol = new Symbol { Name = Str(s, "name"), Source = s };
+        ReadGraphics(s, symbol.Graphics);
+        foreach (var pin in s.Elements("pin"))
+            symbol.Pins.Add(ReadPin(pin));
+        return symbol;
     }
 
     private static void ReadSheet(XElement element, Sheet sheet)
@@ -329,7 +384,8 @@ public static class EagleSchematicReader
         },
     };
 
-    private static string Str(XElement e, string name, string fallback = "") => (string?)e.Attribute(name) ?? fallback;
+    private static string Str(XElement e, string name, string fallback = "") =>
+        (string?)e.Attribute(name) is { } value ? EagleXml.Unprotect(value) : fallback;
 
     private static double Dbl(XElement e, string name, double fallback = 0) =>
         (string?)e.Attribute(name) is { } s ? double.Parse(s, CultureInfo.InvariantCulture) : fallback;

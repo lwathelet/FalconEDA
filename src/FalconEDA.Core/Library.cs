@@ -24,6 +24,9 @@ public sealed class Device
 {
     public required string Name { get; init; }
 
+    /// <summary>The package (footprint) name; empty for symbols without one, such as frames and supplies.</summary>
+    public string Package { get; init; } = "";
+
     /// <summary>Pad names by (gate, pin).</summary>
     public Dictionary<(string Gate, string Pin), string> Connects { get; } = new();
 
@@ -49,6 +52,7 @@ public sealed class Library
     public string Urn { get; init; } = "";
     public Dictionary<string, Symbol> Symbols { get; } = new();
     public Dictionary<string, DeviceSet> DeviceSets { get; } = new();
+    public Dictionary<string, Package> Packages { get; } = new();
 
     /// <summary>What this library was read from (the file reader's XML), so it can be written back unchanged.</summary>
     public object? Source { get; set; }

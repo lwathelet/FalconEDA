@@ -14,6 +14,9 @@ public sealed class AppSettings
     /// <summary>Folders with library files (.lbr). Only local folders: FalconEDA has no cloud libraries.</summary>
     public List<string> LibraryFolders { get; set; } = new() { @"C:\Wattlet\R&D\eagle\lbr" };
 
+    /// <summary>The last print settings (File, Print).</summary>
+    public PrintOptions Print { get; set; } = new();
+
     /// <summary>Keys that run commands (Options, Assign), as Eagle's ASSIGN.</summary>
     public List<KeyAssignment> KeyAssignments { get; set; } = DefaultAssignments();
 

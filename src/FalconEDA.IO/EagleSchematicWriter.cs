@@ -557,7 +557,8 @@ public static class EagleSchematicWriter
     /// <summary>Sets an XML attribute only when its value differs, so unchanged attributes keep their exact text.</summary>
     private static void SetIfChanged(XElement element, string name, string? value)
     {
-        if ((string?)element.Attribute(name) != value)
+        var current = (string?)element.Attribute(name);
+        if ((current is null ? null : EagleXml.Unprotect(current)) != value)
             element.SetAttributeValue(name, value);
     }
 

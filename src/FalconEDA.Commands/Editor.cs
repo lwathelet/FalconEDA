@@ -212,6 +212,16 @@ public sealed class Editor
 
     public void ReportErc(IReadOnlyList<ErcIssue> issues) => ErcResultsReady?.Invoke(issues);
 
+    /// <summary>Raised by PRINT: the app shows the print window.</summary>
+    public event Action? PrintRequested;
+
+    public void RequestPrint() => PrintRequested?.Invoke();
+
+    /// <summary>Raised by BOM without a file name: the app shows the bill of materials.</summary>
+    public event Action? BomRequested;
+
+    public void RequestBom() => BomRequested?.Invoke();
+
     /// <summary>Shows the sheet, marks the point and centres the view on it.</summary>
     public void ShowPoint(int sheet, Point p)
     {
