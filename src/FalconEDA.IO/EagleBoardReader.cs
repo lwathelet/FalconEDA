@@ -1,0 +1,178 @@
+using System.Globalization;
+using System.Xml.Linq;
+using FalconEDA.Core;
+using static FalconEDA.IO.EagleSchematicReader;
+
+namespace FalconEDA.IO;
+
+/// <summary>Reads Eagle board files (.brd): layers, drawing and outline, the packages' libraries, elements and signals.</summary>
+public static class EagleBoardReader
+{
+    public static Board Read(XDocument document, string name)
+    {
+        var drawing = document.Root?.Element("drawing") ?? throw new InvalidDataException("Not an Eagle file: no <drawing> element.");
+        var element = drawing.Element("board") ?? throw new InvalidDataException("Not an Eagle board: no <board> element.");
+        var board = new Board { Name = name };
+        board.Layers.AddRange(ReadLayers(drawing));
+
+        if (element.Element("plain") is { } plain)
+        {
+            ReadGraphics(plain, board.Plain);
+            foreach (var hole in plain.Elements("hole"))
+                board.Holes.Add(new Hole { Position = Pt(hole, "x", "y"), Drill = Dbl(hole, "drill"), Source = hole });
+        }
+
+        foreach (var library in element.Element("libraries")?.Elements("library") ?? [])
+        {
+            var read = ReadLibrary(library);
+            board.Libraries[Library.Key(read.Name, read.Urn)] = read;
+        }
+
+        foreach (var attribute in element.Element("attributes")?.Elements("attribute") ?? [])
+            board.Attributes[Str(attribute, "name")] = Str(attribute, "value");
+
+        var classes = (element.Element("classes")?.Elements("class") ?? [])
+            .Select(c => new NetClass(Int(c, "number"), Str(c, "name"), Dbl(c, "width"), Dbl(c, "drill"))).ToList();
+        if (classes.Count > 0)
+        {
+            board.NetClasses.Clear();
+            board.NetClasses.AddRange(classes);
+        }
+
+        foreach (var e in element.Element("elements")?.Elements("element") ?? [])
+        {
+            var placed = new Element
+            {
+                Name = Str(e, "name"),
+                LibraryKey = Library.Key(Str(e, "library"), Str(e, "library_urn")),
+                Package = Str(e, "package"),
+                Value = Str(e, "value"),
+                Position = Pt(e, "x", "y"),
+                Rotation = Rotation.Parse((string?)e.Attribute("rot")),
+                Locked = Bool(e, "locked", false),
+                Smashed = Bool(e, "smashed", false),
+                Source = e,
+            };
+            foreach (var a in e.Elements("attribute"))
+            {
+                placed.Attributes.Add(new PlacedAttribute
+                {
+                    Name = Str(a, "name"),
+                    Position = a.Attribute("x") is null ? null : Pt(a, "x", "y"),
+                    Size = Dbl(a, "size", 1.778),
+                    Layer = Int(a, "layer", 25),
+                    Rotation = Rotation.Parse((string?)a.Attribute("rot")),
+                    Align = Align.Parse((string?)a.Attribute("align")),
+                    Font = Str(a, "font", "proportional"),
+                    Ratio = Int(a, "ratio", 8),
+                    Display = Str(a, "display", "value") switch
+                    {
+                        "off" => AttributeDisplay.Off,
+                        "name" => AttributeDisplay.Name,
+                        "both" => AttributeDisplay.Both,
+                        _ => AttributeDisplay.Value,
+                    },
+                });
+            }
+            board.Elements[placed.Name] = placed;
+        }
+
+        foreach (var s in element.Element("signals")?.Elements("signal") ?? [])
+        {
+            var signal = new Signal { Name = Str(s, "name"), Class = Int(s, "class"), Source = s };
+            foreach (var c in s.Elements("contactref"))
+                signal.Contacts.Add((Str(c, "element"), Str(c, "pad")));
+            signal.Wires.AddRange(s.Elements("wire").Select(ReadWire));
+            foreach (var v in s.Elements("via"))
+            {
+                var extent = Str(v, "extent", "1-16").Split('-');
+                signal.Vias.Add(new Via
+                {
+                    Position = Pt(v, "x", "y"),
+                    Drill = Dbl(v, "drill"),
+                    Diameter = Dbl(v, "diameter"),
+                    From = int.TryParse(extent[0], out var from) ? from : 1,
+                    To = extent.Length > 1 && int.TryParse(extent[1], out var to) ? to : 16,
+                    Source = v,
+                });
+            }
+            foreach (var p in s.Elements("polygon"))
+            {
+                signal.Polygons.Add(new Polygon
+                {
+                    Vertices = p.Elements("vertex").Select(v => Pt(v, "x", "y")).ToList(),
+                    Width = Dbl(p, "width"),
+                    Layer = Int(p, "layer"),
+                    Source = p,
+                });
+            }
+            board.Signals.Add(signal);
+        }
+        return board;
+    }
+}
+
+/// <summary>A board file open in FalconEDA. While nothing is changed it is saved exactly as it was read.</summary>
+public sealed class BoardDocument
+{
+    private readonly byte[] _original;
+
+    private BoardDocument(XDocument document, Board board, string path, byte[] original)
+    {
+        Document = document;
+        Board = board;
+        Path = path;
+        _original = original;
+    }
+
+    public XDocument Document { get; }
+    public Board Board { get; }
+    public string Path { get; private set; }
+    public bool IsModified { get; set; }
+
+    public static BoardDocument Load(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        if (bytes.SkipWhile(b => b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or 0xEF or 0xBB or 0xBF).FirstOrDefault() != '<')
+            throw new InvalidDataException("This is a board in Eagle's old binary format (before Eagle 6). Open it in Eagle and save it once to convert it to XML.");
+        using var stream = new MemoryStream(bytes);
+        var document = EagleXml.Load(stream);
+        var board = EagleBoardReader.Read(document, System.IO.Path.GetFileNameWithoutExtension(path));
+        return new BoardDocument(document, board, path, bytes);
+    }
+
+    /// <summary>
+    /// Saves the board. Unchanged, it is written byte for byte as read; edited, the parts, tracks and vias that
+    /// changed are written into the XML read, and the file it replaces is kept as a backup (.b#1).
+    /// </summary>
+    public void Save(string? path = null)
+    {
+        path ??= Path;
+        if (IsModified)
+        {
+            EagleBoardWriter.Update(Board);
+            SafeFile.Write(path, 'b', stream => EagleXml.Save(Document, stream));
+        }
+        else
+            File.WriteAllBytes(path, _original);
+        Path = path;
+    }
+
+    /// <summary>The board's grid in mm (Eagle's &lt;grid distance unitdist&gt;), or 0 if it has none.</summary>
+    public double Grid
+    {
+        get
+        {
+            var grid = Document.Root?.Element("drawing")?.Element("grid");
+            if (grid is null || !double.TryParse((string?)grid.Attribute("distance"), NumberStyles.Float, CultureInfo.InvariantCulture, out var distance))
+                return 0;
+            return distance * ((string?)grid.Attribute("unitdist") switch
+            {
+                "inch" => 25.4,
+                "mil" => 0.0254,
+                "mic" => 0.001,
+                _ => 1,
+            });
+        }
+    }
+}

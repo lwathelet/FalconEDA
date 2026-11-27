@@ -42,6 +42,10 @@
                 <MenuItem x:Name="RecentMenu" Header="Open _recent" SubmenuOpened="OnRecentOpened">
                     <MenuItem Header="(none)" IsEnabled="False" />
                 </MenuItem>
+                <MenuItem Header="_Board">
+                    <MenuItem Header="Open _board..." Click="OnOpenBoard" />
+                    <MenuItem Header="Board of this _schematic" Click="OnSchematicBoard" />
+                </MenuItem>
                 <MenuItem Header="_Library">
                     <MenuItem Header="_Open library..." Click="OnOpenLibrary" />
                     <MenuItem Header="_New library" Click="OnNewLibrary" />

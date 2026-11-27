@@ -24,6 +24,8 @@ public static class SymbolWriter
         ["pad"] = new() { ["name"] = null, ["x"] = null, ["y"] = null, ["drill"] = null, ["diameter"] = "0", ["shape"] = "round", ["rot"] = "R0" },
         ["smd"] = new() { ["name"] = null, ["x"] = null, ["y"] = null, ["dx"] = null, ["dy"] = null, ["layer"] = null, ["roundness"] = "0", ["rot"] = "R0" },
         ["hole"] = new() { ["x"] = null, ["y"] = null, ["drill"] = null },
+        // Vias keep shape and alwaysstop.
+        ["via"] = new() { ["x"] = null, ["y"] = null, ["extent"] = null, ["drill"] = null, ["diameter"] = "0" },
     };
 
     public static void Write(XElement symbol, Graphics graphics, IReadOnlyList<Pin> pins) =>
@@ -32,6 +34,20 @@ public static class SymbolWriter
     /// <summary>Writes an edited package back into its &lt;package&gt; element, as <see cref="Write"/> does for symbols.</summary>
     public static void WritePackage(XElement package, Graphics graphics, IEnumerable<Pad> pads, IEnumerable<Smd> smds, IEnumerable<Hole> holes) =>
         WriteElement(package, graphics, pads.Cast<object>().Concat(smds).Concat(holes));
+
+    /// <summary>Writes a board signal's tracks, vias and polygons back into its &lt;signal&gt; element (contactrefs are kept).</summary>
+    public static void WriteSignal(XElement signal, IEnumerable<Wire> wires, IEnumerable<Via> vias, IEnumerable<Polygon> polygons)
+    {
+        var graphics = new Graphics();
+        graphics.Wires.AddRange(wires);
+        graphics.Polygons.AddRange(polygons);
+        WriteElement(signal, graphics, vias);
+    }
+
+    public static XElement ViaElement(Via via) =>
+        new("via", new XAttribute("x", N(via.Position.X)), new XAttribute("y", N(via.Position.Y)),
+            new XAttribute("extent", $"{via.From}-{via.To}"), new XAttribute("drill", N(via.Drill)),
+            via.Diameter > 0 ? new XAttribute("diameter", N(via.Diameter)) : null);
 
     private static void WriteElement(XElement symbol, Graphics graphics, IEnumerable<object> contents)
     {
@@ -122,6 +138,7 @@ public static class SymbolWriter
         Pad pad => PadElement(pad),
         Smd smd => SmdElement(smd),
         Hole hole => HoleElement(hole),
+        Via via => ViaElement(via),
         Wire w => EagleSchematicWriter.WireElement(w),
         Circle c => EagleSchematicWriter.CircleElement(c),
         Rectangle r => EagleSchematicWriter.RectangleElement(r),
@@ -142,6 +159,7 @@ public static class SymbolWriter
         Pad pad => pad.Source,
         Smd smd => smd.Source,
         Hole hole => hole.Source,
+        Via via => via.Source,
         _ => null,
     };
 
@@ -158,6 +176,7 @@ public static class SymbolWriter
             case Pad pad: pad.Source = source; break;
             case Smd smd: smd.Source = source; break;
             case Hole hole: hole.Source = source; break;
+            case Via via: via.Source = source; break;
         }
     }
 

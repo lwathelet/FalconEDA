@@ -109,6 +109,29 @@ public sealed class EditorCanvas : Control
     /// <summary>The cursor position in drawing space, snapped to the grid.</summary>
     public event Action<CorePoint>? CursorMoved;
 
+    /// <summary>Without an editor (a board or library preview): the mouse position, and left clicks, in drawing space.</summary>
+    public event Action<CorePoint>? PreviewCursorMoved;
+    public event Action<CorePoint>? PreviewClicked;
+
+    /// <summary>Without an editor: a tool (the board editor's) that gets the clicks and moves, and draws its rubber band.</summary>
+    public ITool? PreviewTool { get; set; }
+
+    /// <summary>Without an editor: how the preview tool's points snap to the grid.</summary>
+    public Func<CorePoint, CorePoint>? PreviewSnap { get; set; }
+
+    private CorePoint PreviewPoint(Point screen, ITool tool) =>
+        tool.SnapToGrid && PreviewSnap is { } snap ? snap(ToWorld(screen)) : ToWorld(screen);
+
+    /// <summary>Zooms around the middle of the view (toolbar buttons).</summary>
+    public void ZoomBy(double factor) => ZoomAt(factor, new Point(Bounds.Width / 2, Bounds.Height / 2));
+
+    /// <summary>The whole drawing in view.</summary>
+    public void FitAll()
+    {
+        _autoFit = true;
+        Fit();
+    }
+
     private static readonly Pen MarkerPen = new(Brushes.OrangeRed, 2);
     private static readonly Pen MarkPen = new(Brushes.Gold, 1.5);
 
@@ -143,13 +166,16 @@ public sealed class EditorCanvas : Control
     /// Shows this drawing instead of a sheet (the library editor's previews), with these layers' colours,
     /// fitted into the control. Wheel zoom and middle-button pan still work.
     /// </summary>
-    public void ShowPreview(SheetView? preview, IEnumerable<Layer> layers)
+    public void ShowPreview(SheetView? preview, IEnumerable<Layer> layers, bool fit = true)
     {
         _preview = preview;
         _layers = layers.GroupBy(l => l.Number).ToDictionary(g => g.Key, g => g.First());
         _view = null;
-        _autoFit = true;
-        Fit();
+        if (fit)
+        {
+            _autoFit = true;
+            Fit();
+        }
         InvalidateVisual();
     }
 
@@ -252,6 +278,8 @@ public sealed class EditorCanvas : Control
         if (_preview is not null)
         {
             DrawDrawing(context, _preview);
+            foreach (var wire in PreviewTool?.Preview ?? [])
+                DrawWire(context, wire);
             return;
         }
         if (Editor is not { } editor || View is not { } view)
@@ -424,6 +452,13 @@ public sealed class EditorCanvas : Control
         }
         var brush = LayerBrush(polygon.Layer);
         var pen = polygon.Width > 0 ? new Pen(brush, polygon.Width * _scale) : null;
+        // Layers with a fill pattern other than solid (keepout, restrict: hatches and dots in Eagle) are drawn
+        // see-through with a solid outline, so what lies under them stays visible; fill 0 is the outline only.
+        if (_layers.TryGetValue(polygon.Layer, out var patterned) && patterned.Fill != 1 && !PrintMode && brush is ISolidColorBrush solid)
+        {
+            pen = new Pen(brush, Math.Max(1, polygon.Width * _scale));
+            brush = patterned.Fill == 0 ? null! : new SolidColorBrush(solid.Color, 0.25);
+        }
         context.DrawGeometry(brush, pen, geometry);
     }
 
@@ -580,6 +615,17 @@ public sealed class EditorCanvas : Control
             e.Pointer.Capture(this);
             e.Handled = true;
         }
+        else if (point.Properties.IsRightButtonPressed && Editor is null && PreviewTool is { } previewRight)
+        {
+            previewRight.RightClick(PreviewPoint(point.Position, previewRight));
+            e.Handled = true;
+        }
+        else if (point.Properties.IsLeftButtonPressed && Editor is null && PreviewTool is { } previewTool)
+        {
+            previewTool.Click(PreviewPoint(point.Position, previewTool), PickRadius, e.ClickCount);
+            PreviewClicked?.Invoke(ToWorld(point.Position));
+            e.Handled = true;
+        }
         else if (point.Properties.IsRightButtonPressed && Editor?.Tool is { } rightTool)
         {
             rightTool.RightClick(Snapped(point.Position, rightTool.SnapToGrid));
@@ -613,6 +659,11 @@ public sealed class EditorCanvas : Control
         else if (point.Properties.IsLeftButtonPressed && Editor?.Tool is { } tool)
         {
             tool.Click(Snapped(point.Position, tool.SnapToGrid), PickRadius, e.ClickCount);
+            e.Handled = true;
+        }
+        else if (point.Properties.IsLeftButtonPressed && Editor is null && _preview is not null)
+        {
+            PreviewClicked?.Invoke(ToWorld(point.Position));
             e.Handled = true;
         }
         else if (point.Properties.IsLeftButtonPressed && Editor is not null)
@@ -732,7 +783,15 @@ public sealed class EditorCanvas : Control
         }
 
         if (Editor is not { } editor)
+        {
+            if (PreviewTool is { } previewTool)
+            {
+                previewTool.Move(PreviewPoint(position, previewTool));
+                InvalidateVisual();
+            }
+            PreviewCursorMoved?.Invoke(PreviewTool is { SnapToGrid: true } && PreviewSnap is { } snap ? snap(ToWorld(position)) : ToWorld(position));
             return;
+        }
 
         var snapped = editor.Grid.Snap(ToWorld(position));
         CursorMoved?.Invoke(snapped);

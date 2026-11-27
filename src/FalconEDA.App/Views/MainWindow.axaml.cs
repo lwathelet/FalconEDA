@@ -356,6 +356,45 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>File, Board, Open board: a board file in the board window.</summary>
+    private async void OnOpenBoard(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open board",
+            FileTypeFilter = [new FilePickerFileType("Eagle board") { Patterns = ["*.brd"] }],
+        });
+        if (files.FirstOrDefault()?.TryGetLocalPath() is { } path)
+            OpenBoard(path);
+    }
+
+    /// <summary>File, Board, Board of this schematic: the .brd next to the .sch, as Eagle's board button.</summary>
+    private void OnSchematicBoard(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } vm)
+            return;
+        var path = vm.Editor.FilePath is { } sch ? System.IO.Path.ChangeExtension(sch, ".brd") : null;
+        if (path is null || !System.IO.File.Exists(path))
+        {
+            vm.Status = path is null ? "Save the schematic first." : $"There is no board {System.IO.Path.GetFileName(path)} next to the schematic yet.";
+            return;
+        }
+        OpenBoard(path);
+    }
+
+    private void OpenBoard(string path)
+    {
+        try
+        {
+            new BoardWindow(FalconEDA.IO.BoardDocument.Load(path)).Show();
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or System.Xml.XmlException or System.IO.InvalidDataException or UnauthorizedAccessException)
+        {
+            if (ViewModel is { } vm)
+                vm.Status = $"Could not open {path}: {ex.Message}";
+        }
+    }
+
     private void OnNewLibrary(object? sender, RoutedEventArgs e) => new LibraryWindow(FalconEDA.IO.LibraryDocument.New()).Show();
 
     private async void OnOpen(object? sender, RoutedEventArgs e)

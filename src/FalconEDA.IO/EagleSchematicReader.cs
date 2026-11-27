@@ -287,7 +287,7 @@ public static class EagleSchematicReader
         return net;
     }
 
-    private static void ReadGraphics(XElement element, Graphics graphics)
+    internal static void ReadGraphics(XElement element, Graphics graphics)
     {
         graphics.Wires.AddRange(element.Elements("wire").Select(ReadWire));
 
@@ -393,17 +393,17 @@ public static class EagleSchematicReader
         },
     };
 
-    private static string Str(XElement e, string name, string fallback = "") =>
+    internal static string Str(XElement e, string name, string fallback = "") =>
         (string?)e.Attribute(name) is { } value ? EagleXml.Unprotect(value) : fallback;
 
-    private static double Dbl(XElement e, string name, double fallback = 0) =>
+    internal static double Dbl(XElement e, string name, double fallback = 0) =>
         (string?)e.Attribute(name) is { } s ? double.Parse(s, CultureInfo.InvariantCulture) : fallback;
 
-    private static int Int(XElement e, string name, int fallback = 0) =>
+    internal static int Int(XElement e, string name, int fallback = 0) =>
         (string?)e.Attribute(name) is { } s ? int.Parse(s, CultureInfo.InvariantCulture) : fallback;
 
-    private static bool Bool(XElement e, string name, bool fallback) =>
+    internal static bool Bool(XElement e, string name, bool fallback) =>
         (string?)e.Attribute(name) is { } s ? s == "yes" : fallback;
 
-    private static Point Pt(XElement e, string x, string y) => new(Dbl(e, x), Dbl(e, y));
+    internal static Point Pt(XElement e, string x, string y) => new(Dbl(e, x), Dbl(e, y));
 }
