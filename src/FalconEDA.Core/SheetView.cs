@@ -113,6 +113,20 @@ public sealed class SheetView
         return OfSymbols(placed);
     }
 
+    /// <summary>Symbols placed where the device's gates are (device editor), each with its gate name.</summary>
+    public static SheetView OfGates(IReadOnlyList<(Symbol Symbol, Point At, string Label)> gates)
+    {
+        var view = OfSymbols(gates.Select(g => (g.Symbol, new Transform(g.At, default), (string?)null)).ToList());
+        // Each gate's name left of its symbol, half way up, where stacked gates leave room.
+        foreach (var (symbol, at, label) in gates)
+        {
+            var bounds = OfSymbol(symbol).Bounds() ?? new Rect(new Point(0, 0), new Point(0, 0));
+            view.Texts.Add(new TextPrimitive(label, new Point(at.X + bounds.Min.X - 1.27, at.Y + (bounds.Min.Y + bounds.Max.Y) / 2), 1.778, 0,
+                new Align(HAlign.Right, VAlign.Center), NameLayer));
+        }
+        return view;
+    }
+
     private static SheetView OfSymbols(IReadOnlyList<(Symbol Symbol, Transform Transform, string? Label)> symbols)
     {
         var view = new SheetView(new Schematic(), 0);
@@ -132,6 +146,20 @@ public sealed class SheetView
         var view = new SheetView(schematic, sheetIndex);
         var sheet = schematic.Sheets[sheetIndex];
 
+        if (sheet.IsPackage)
+        {
+            // A package being edited: its drawing, pads and SMDs with their names, holes.
+            view.AddGraphics(Package.Draw(sheet.Plain, sheet.Pads, sheet.Smds, sheet.Holes, names: true), Transform.Identity, text => text);
+            return view;
+        }
+        if (sheet.IsSymbol)
+        {
+            // A symbol being edited: its texts as written (>NAME, >VALUE) and its pins.
+            view.AddGraphics(sheet.Plain, Transform.Identity, text => text);
+            foreach (var pin in sheet.SymbolPins)
+                view.AddPin(pin, Transform.Identity, null, new PinRef("", "", pin.Name));
+            return view;
+        }
         view.AddGraphics(sheet.Plain, Transform.Identity, text => view.ResolvePlaceholder(text, null, null));
         foreach (var instance in sheet.Instances)
             view.AddInstance(instance);

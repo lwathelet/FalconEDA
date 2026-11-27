@@ -35,8 +35,16 @@ public sealed partial class Sheet
             selection.Labels.Add(label);
         else if (text is PlacedAttribute attribute)
             selection.Attributes.Add(attribute);
+        else if (SymbolPinAt(p, radius) is { } pin)
+            selection.SymbolPins.Add(pin);
+        else if (ContactAt(p, radius) is { } contact)
+            selection.Contacts.Add(contact);
+        else if (PlainShapeAt(p, radius) is Text plainText)
+            selection.Shapes.Add(plainText);
         else if (FindNearest(p, radius) is { } wire)
             selection.AddWhole(wire);
+        else if (PlainShapeAt(p, radius) is { } shape)
+            selection.Shapes.Add(shape);
         else if (InstanceAt(p, radius) is { } instance)
             selection.Instances.Add(instance);
         return selection;
@@ -59,6 +67,21 @@ public sealed partial class Sheet
                 selection.Attributes.Add(attribute);
                 return selection;
         }
+        if (SymbolPinAt(p, radius) is { } pin)
+        {
+            selection.SymbolPins.Add(pin);
+            return selection;
+        }
+        if (ContactAt(p, radius) is { } contact)
+        {
+            selection.Contacts.Add(contact);
+            return selection;
+        }
+        if (PlainShapeAt(p, radius) is Text plainText)
+        {
+            selection.Shapes.Add(plainText);
+            return selection;
+        }
         if (FindNearest(p, radius) is { } wire)
         {
             var corners = wire.From.DistanceTo(p) <= radius ? new[] { wire.From }
@@ -73,10 +96,79 @@ public sealed partial class Sheet
             }
             return selection;
         }
+        if (PlainShapeAt(p, radius) is { } shape)
+        {
+            selection.Shapes.Add(shape);
+            return selection;
+        }
         if (InstanceAt(p, radius) is { } instance)
             selection.Instances.Add(instance);
         return selection;
     }
+
+    /// <summary>The pin of the symbol being edited at <paramref name="p"/>: its connection point or its line.</summary>
+    public Pin? SymbolPinAt(Point p, double radius) => SymbolPins
+        .Select(pin => (Pin: pin, Distance: GeometryMath.DistanceToSegment(p, pin.Position, pin.Position + Point.Direction(pin.Rotation.Angle) * pin.LengthMm)))
+        .Where(x => x.Distance <= radius)
+        .OrderBy(x => x.Distance)
+        .Select(x => x.Pin)
+        .FirstOrDefault();
+
+    /// <summary>The pad, SMD or hole of the package being edited under <paramref name="p"/>; the smallest where they overlap.</summary>
+    public object? ContactAt(Point p, double radius)
+    {
+        var hits = new List<(object Contact, double Area)>();
+        foreach (var smd in Smds)
+        {
+            if (GeometryMath.InsidePolygon(p, Package.SmdOutline(smd)) || smd.Position.DistanceTo(p) <= radius)
+                hits.Add((smd, smd.Width * smd.Height));
+        }
+        foreach (var pad in Pads)
+        {
+            var d = pad.ShownDiameter;
+            var inside = Package.PadOutline(pad) is { } outline ? GeometryMath.InsidePolygon(p, outline) : pad.Position.DistanceTo(p) <= d / 2;
+            if (inside || pad.Position.DistanceTo(p) <= radius)
+                hits.Add((pad, d * d));
+        }
+        foreach (var hole in Holes)
+        {
+            if (hole.Position.DistanceTo(p) <= Math.Max(hole.Drill / 2, radius))
+                hits.Add((hole, hole.Drill * hole.Drill));
+        }
+        return hits.OrderBy(h => h.Area).Select(h => h.Contact).FirstOrDefault();
+    }
+
+    public static Point ContactPosition(object contact) => contact switch
+    {
+        Pad pad => pad.Position,
+        Smd smd => smd.Position,
+        Hole hole => hole.Position,
+        _ => new Point(0, 0),
+    };
+
+    /// <summary>The next free pad name of the package being edited: 1, 2, 3..., as Eagle numbers new pads.</summary>
+    public string NextPadName()
+    {
+        var used = Pads.Select(p => p.Name).Concat(Smds.Select(s => s.Name)).ToHashSet();
+        for (var i = 1; ; i++)
+        {
+            if (!used.Contains(i.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+                return i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>Where a shape is taken to be when selecting with a rectangle: a circle's centre, a text's origin...</summary>
+    public static Point Anchor(object shape) => shape switch
+    {
+        Circle c => c.Center,
+        Text t => t.Position,
+        Rectangle r => new Point((r.Min.X + r.Max.X) / 2, (r.Min.Y + r.Max.Y) / 2),
+        Polygon p => p.Vertices.Count == 0 ? new Point(0, 0) : p.Vertices[0],
+        _ => new Point(0, 0),
+    };
+
+    private IEnumerable<object> PlainShapes() =>
+        Plain.Circles.Cast<object>().Concat(Plain.Rectangles).Concat(Plain.Polygons).Concat(Plain.Texts);
 
     /// <summary>Everything inside the rectangle: parts by their origin, wires by their ends, labels by position.</summary>
     public Selection SelectIn(Rect rect)
@@ -93,6 +185,9 @@ public sealed partial class Sheet
                 selection.WireEnds.Add((wire, true));
         }
         selection.Labels.UnionWith(Nets.Concat(Busses).SelectMany(n => n.Labels).Where(l => Inside(l.Position)));
+        selection.Shapes.UnionWith(PlainShapes().Where(s => s is Polygon polygon ? polygon.Vertices.All(Inside) : Inside(Anchor(s))));
+        selection.SymbolPins.UnionWith(SymbolPins.Where(p => Inside(p.Position)));
+        selection.Contacts.UnionWith(Pads.Cast<object>().Concat(Smds).Concat(Holes).Where(c => Inside(ContactPosition(c))));
         return selection;
     }
 
@@ -103,6 +198,9 @@ public sealed partial class Sheet
         foreach (var wire in AllWires())
             selection.AddWhole(wire);
         selection.Labels.UnionWith(Nets.Concat(Busses).SelectMany(n => n.Labels));
+        selection.Shapes.UnionWith(PlainShapes());
+        selection.SymbolPins.UnionWith(SymbolPins);
+        selection.Contacts.UnionWith(Pads.Cast<object>().Concat(Smds).Concat(Holes));
         return selection;
     }
 
@@ -158,6 +256,65 @@ public sealed partial class Sheet
         {
             label.Position = map(label.Position);
             label.Rotation = rotate(label.Rotation);
+        }
+
+        foreach (var shape in selection.Shapes)
+        {
+            switch (shape)
+            {
+                case Circle circle:
+                    circle.Center = map(circle.Center);
+                    break;
+                case Text text:
+                    text.Position = map(text.Position);
+                    text.Rotation = rotate(text.Rotation);
+                    break;
+                case Polygon polygon:
+                    polygon.Vertices = polygon.Vertices.Select(map).ToList();
+                    break;
+                case Rectangle rectangle:
+                    // Turned in steps of 90 degrees, a rectangle stays upright: its new corners give it again.
+                    var a = map(rectangle.Min);
+                    var b = map(rectangle.Max);
+                    rectangle.Min = new Point(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y));
+                    rectangle.Max = new Point(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
+                    break;
+            }
+        }
+
+        // Pads and SMDs turn with what they are on; a mirror reflects their angle (as a pin's).
+        foreach (var contact in selection.Contacts)
+        {
+            Rotation Turn(Point position, Rotation rotation)
+            {
+                var at = map(position);
+                var tip = map(position + Point.Direction(rotation.Angle));
+                return new Rotation(GeometryMath.NormalizeAngle(Math.Round(Math.Atan2(tip.Y - at.Y, tip.X - at.X) * 180 / Math.PI, 3)));
+            }
+            switch (contact)
+            {
+                case Pad pad:
+                    pad.Rotation = Turn(pad.Position, pad.Rotation);
+                    pad.Position = map(pad.Position);
+                    break;
+                case Smd smd:
+                    smd.Rotation = Turn(smd.Position, smd.Rotation);
+                    smd.Position = map(smd.Position);
+                    break;
+                case Hole hole:
+                    hole.Position = map(hole.Position);
+                    break;
+            }
+        }
+
+        // Pins point from their connection point; Eagle keeps them at 0, 90, 180 or 270 degrees without a mirror flag.
+        foreach (var pin in selection.SymbolPins)
+        {
+            var direction = Point.Direction(pin.Rotation.Angle);
+            var position = map(pin.Position);
+            var tip = map(pin.Position + direction);
+            pin.Position = position;
+            pin.Rotation = new Rotation(GeometryMath.NormalizeAngle(Math.Round(Math.Atan2(tip.Y - position.Y, tip.X - position.X) * 180 / Math.PI)));
         }
 
         // Texts picked on their own; those of selected parts already moved with them.
@@ -280,6 +437,20 @@ public sealed partial class Sheet
             foreach (var net in Nets.Concat(Busses))
                 net.Labels.Remove(label);
 
+        foreach (var shape in selection.Shapes)
+            DeleteShape(shape);
+        foreach (var pin in selection.SymbolPins)
+            SymbolPins.Remove(pin);
+        foreach (var contact in selection.Contacts)
+        {
+            switch (contact)
+            {
+                case Pad pad: Pads.Remove(pad); break;
+                case Smd smd: Smds.Remove(smd); break;
+                case Hole hole: Holes.Remove(hole); break;
+            }
+        }
+
         foreach (var instance in selection.Instances)
         {
             Instances.Remove(instance);
@@ -329,6 +500,9 @@ public sealed partial class Sheet
         }
 
         content.Wires.AddRange(Wires.Where(whole.Contains).Select(w => w.Clone()));
+        content.Shapes.AddRange(selection.Shapes.Select(CloneShape));
+        content.SymbolPins.AddRange(selection.SymbolPins.Select(p => p.Clone()));
+        content.Contacts.AddRange(selection.Contacts.Select(CloneContact));
         return content;
     }
 
@@ -404,9 +578,108 @@ public sealed partial class Sheet
             pasted.AddWhole(wire);
         }
 
+        foreach (var original in content.Shapes)
+        {
+            var shape = CloneShape(original);
+            switch (shape)
+            {
+                case Circle circle:
+                    circle.Source = null;
+                    circle.Center += delta;
+                    Plain.Circles.Add(circle);
+                    break;
+                case Text text:
+                    text.Source = null;
+                    text.Position += delta;
+                    Plain.Texts.Add(text);
+                    break;
+                case Polygon polygon:
+                    polygon.Source = null;
+                    polygon.Vertices = polygon.Vertices.Select(v => v + delta).ToList();
+                    Plain.Polygons.Add(polygon);
+                    break;
+                case Rectangle rectangle:
+                    rectangle.Source = null;
+                    rectangle.Min += delta;
+                    rectangle.Max += delta;
+                    Plain.Rectangles.Add(rectangle);
+                    break;
+            }
+            pasted.Shapes.Add(shape);
+        }
+
+        // Pasted pins keep their names where free; a name already used gets the next free P$ number.
+        foreach (var original in content.SymbolPins)
+        {
+            var pin = original.Clone();
+            pin.Source = null;
+            pin.Position += delta;
+            if (SymbolPins.Any(p => p.Name == pin.Name))
+                pin.Name = NextPinName();
+            SymbolPins.Add(pin);
+            pasted.SymbolPins.Add(pin);
+        }
+
+        // Pasted pads and SMDs keep their names where free, else get the next free number.
+        foreach (var original in content.Contacts)
+        {
+            var contact = CloneContact(original);
+            switch (contact)
+            {
+                case Pad pad:
+                    pad.Source = null;
+                    pad.Position += delta;
+                    if (Pads.Any(p => p.Name == pad.Name) || Smds.Any(s => s.Name == pad.Name))
+                        pad.Name = NextPadName();
+                    Pads.Add(pad);
+                    break;
+                case Smd smd:
+                    smd.Source = null;
+                    smd.Position += delta;
+                    if (Pads.Any(p => p.Name == smd.Name) || Smds.Any(s => s.Name == smd.Name))
+                        smd.Name = NextPadName();
+                    Smds.Add(smd);
+                    break;
+                case Hole hole:
+                    hole.Source = null;
+                    hole.Position += delta;
+                    Holes.Add(hole);
+                    break;
+            }
+            pasted.Contacts.Add(contact);
+        }
+
         RefreshPins(connectFreePins: true);
         Modified = true;
         return pasted;
+    }
+
+    private static object CloneContact(object contact) => contact switch
+    {
+        Pad p => p.Clone(),
+        Smd s => s.Clone(),
+        Hole h => h.Clone(),
+        _ => contact,
+    };
+
+    private static object CloneShape(object shape) => shape switch
+    {
+        Circle c => c.Clone(),
+        Text t => t.Clone(),
+        Polygon p => p.Clone(),
+        Rectangle r => r.Clone(),
+        _ => shape,
+    };
+
+    /// <summary>The next pin name P$1, P$2... not used in the symbol being edited, as Eagle names new pins.</summary>
+    public string NextPinName()
+    {
+        for (var i = 1; ; i++)
+        {
+            var name = $"P${i}";
+            if (!SymbolPins.Any(p => p.Name == name))
+                return name;
+        }
     }
 
     /// <summary>

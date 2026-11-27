@@ -218,6 +218,8 @@ public sealed class EditorCanvas : Control
 
     private IBrush LayerBrush(int layer)
     {
+        if (layer == Package.PadNamesLayer)
+            return Brushes.Black;
         var brush = _layers.TryGetValue(layer, out var l) && l.Color >= 0 && l.Color < Palette.Length ? Palette[l.Color] : Brushes.White;
         if (!PrintMode)
             return brush;
@@ -426,11 +428,53 @@ public sealed class EditorCanvas : Control
                 Bright(wire);
         }
 
+        // Pins and drawing of a symbol being edited.
+        foreach (var pin in selection.SymbolPins)
+            Bright(new Wire { From = pin.Position, To = pin.Position + CorePoint.Direction(pin.Rotation.Angle) * pin.LengthMm, Width = 0.1524, Layer = Sheet.SymbolLayer });
+        foreach (var shape in selection.Shapes)
+        {
+            switch (shape)
+            {
+                case Circle circle:
+                    context.DrawEllipse(null, new Pen(BrightBrush(circle.Layer), Math.Max(2, circle.Width * _scale * 1.5)), ToScreen(circle.Center), circle.Radius * _scale, circle.Radius * _scale);
+                    break;
+                case FalconEDA.Core.Rectangle r:
+                    foreach (var (a, b) in new[] { (r.Min, new CorePoint(r.Max.X, r.Min.Y)), (new CorePoint(r.Max.X, r.Min.Y), r.Max), (r.Max, new CorePoint(r.Min.X, r.Max.Y)), (new CorePoint(r.Min.X, r.Max.Y), r.Min) })
+                        Bright(new Wire { From = a, To = b, Width = 0.2, Layer = r.Layer });
+                    break;
+                case Polygon polygon:
+                    for (var i = 0; i < polygon.Vertices.Count; i++)
+                        Bright(new Wire { From = polygon.Vertices[i], To = polygon.Vertices[(i + 1) % polygon.Vertices.Count], Width = Math.Max(polygon.Width, 0.2), Layer = polygon.Layer });
+                    break;
+                case Text text:
+                    DrawText(context, new TextPrimitive(text.Value, text.Position, text.Size, text.Rotation.Angle, text.Align, text.Layer), BrightBrush(text.Layer));
+                    break;
+            }
+        }
+        // Pads, SMDs and holes of a package being edited: their outlines, bright.
+        foreach (var contact in selection.Contacts)
+        {
+            var (outline, layer) = contact switch
+            {
+                Smd smd => (Package.SmdOutline(smd), smd.Layer),
+                Pad pad => (Package.PadOutline(pad) ?? Circle(pad.Position, pad.ShownDiameter / 2), Package.PadsLayer),
+                Hole hole => (Circle(hole.Position, hole.Drill / 2), Package.HolesLayer),
+                _ => ((IReadOnlyList<CorePoint>)[], 0),
+            };
+            for (var i = 0; i < outline.Count; i++)
+                Bright(new Wire { From = outline[i], To = outline[(i + 1) % outline.Count], Width = 0.1, Layer = layer });
+        }
+        static IReadOnlyList<CorePoint> Circle(CorePoint c, double r) =>
+            Enumerable.Range(0, 24).Select(i => c + CorePoint.Direction(15 * i) * r).ToList();
+
+        var pinNames = selection.SymbolPins.Select(p => p.Name).ToHashSet();
+
         // Texts: labels, the names of the pins, the name and value texts of the parts, and texts picked on their own.
         var partTexts = selection.Instances.SelectMany(i => i.Attributes).Concat(selection.Attributes).ToHashSet();
         foreach (var text in view.Texts.Where(t => t.Owner switch
                  {
                      FalconEDA.Core.Label label => selection.Labels.Contains(label),
+                     PinRef { Part: "" } pin => pinNames.Contains(pin.Pin),
                      PinRef pin => selection.Pins.Contains(pin),
                      PlacedAttribute attribute => partTexts.Contains(attribute),
                      _ => false,

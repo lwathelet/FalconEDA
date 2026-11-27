@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
@@ -21,15 +22,20 @@ public sealed class LayersDialog : Window
         public CheckBox Check { get; } = new() { IsChecked = layer.Visible, VerticalAlignment = VerticalAlignment.Center };
     }
 
-    public LayersDialog(IReadOnlyList<Layer> layers)
+    public LayersDialog(IReadOnlyList<Layer> layers) : this(layers, Schematic.IsSchematicLayer)
+    {
+    }
+
+    /// <summary>The layers <paramref name="shown"/> picks (the board layers for a package being edited).</summary>
+    public LayersDialog(IReadOnlyList<Layer> layers, Func<Layer, bool> shown)
     {
         Title = "Visible layers";
         Width = 380;
         Height = 560;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        // Only the schematic layers (90 to 97); the board layers in the file are left as they are.
-        var rows = layers.Where(Schematic.IsSchematicLayer).OrderBy(l => l.Number).Select(l => new Row(l)).ToList();
+        // Only the layers of what is edited (in a schematic 90 to 97); the others in the file are left as they are.
+        var rows = layers.Where(shown).OrderBy(l => l.Number).Select(l => new Row(l)).ToList();
         var list = new ListBox { SelectionMode = SelectionMode.Multiple };
 
         var filter = new ComboBox { ItemsSource = new[] { "All layers", "Shown layers", "Hidden layers" }, SelectedIndex = 0, MinWidth = 160 };

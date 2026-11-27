@@ -48,6 +48,24 @@ public sealed class Editor
     /// <summary>A message from a tool for the status bar (e.g. what SHOW found); taken by the app when shown.</summary>
     public string? Message { get; set; }
 
+    /// <summary>What PIN gives new pins (symbol editor): direction, function, length, visibility, swap level, angle.</summary>
+    public PinOptions PinOptions { get; } = new();
+
+    /// <summary>What PAD, SMD and HOLE give new contacts (package editor).</summary>
+    public PadOptions PadOptions { get; } = new();
+
+    /// <summary>Raised to ask for a line of text (a pin's new name): title, prompt, the text to start with, and what to do with the answer.</summary>
+    public event Action<string, string, string, Action<string>>? TextInputRequested;
+
+    public void RequestTextInput(string title, string prompt, string text, Action<string> answer) =>
+        TextInputRequested?.Invoke(title, prompt, text, answer);
+
+    /// <summary>Raised to ask for one of several choices (CHANGE PACKAGE): title, prompt, the choices, and what to do with the answer.</summary>
+    public event Action<string, string, IReadOnlyList<string>, Action<string>>? ChoiceRequested;
+
+    public void RequestChoice(string title, string prompt, IReadOnlyList<string> choices, Action<string> answer) =>
+        ChoiceRequested?.Invoke(title, prompt, choices, answer);
+
     /// <summary>Raised by NAME for a part or net: the app asks for the new name, and for a net what to rename.</summary>
     public event Action<RenameRequest>? RenameRequested;
 

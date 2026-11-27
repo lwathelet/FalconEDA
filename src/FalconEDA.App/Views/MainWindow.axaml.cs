@@ -46,6 +46,21 @@ public partial class MainWindow : Window
                 vm.Editor.AttributeDialogRequested += async part => await EditAttributesAsync(part);
                 vm.Editor.DescriptionDialogRequested += async () => await EditDescriptionsAsync();
                 vm.Editor.ErcResultsReady += ShowErc;
+                vm.Editor.TextInputRequested += async (title, prompt, text, answer) =>
+                {
+                    var result = await new InputDialog(title, prompt, text).ShowDialog<InputResult?>(this);
+                    if (result is not null)
+                        answer(result.Text);
+                    CommandBox.Focus();
+                };
+                vm.Editor.ChoiceRequested += async (title, prompt, choices, answer) =>
+                {
+                    var choice = await new ChooseDialog(title, prompt, choices).ShowDialog<string?>(this);
+                    if (choice is not null)
+                        answer(choice);
+                    CommandBox.Focus();
+                };
+                ChangeButton.Flyout = ChangeMenu.Build(vm.Editor, text => vm.RunTextCommand.Execute(text));
                 vm.Editor.BomRequested += async () => await ShowBomAsync();
                 vm.Editor.PrintRequested += async () => await PrintAsync();
                 vm.Editor.InvokeRequested += async (part, gates) => await ChooseGateAsync(part, gates);
@@ -556,6 +571,9 @@ public partial class MainWindow : Window
         }
         CommandBox.Focus();
     }
+
+    // Edit, Change property: the CHANGE menu at the button.
+    private void OnChangeMenu(object? sender, RoutedEventArgs e) => ChangeButton.Flyout?.ShowAt(ChangeButton);
 
     private void OnExit(object? sender, RoutedEventArgs e) => Close();
 }

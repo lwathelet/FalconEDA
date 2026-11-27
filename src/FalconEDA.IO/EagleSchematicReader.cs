@@ -168,6 +168,7 @@ public static class EagleSchematicReader
             package.Pads.Add(new Pad
             {
                 Name = Str(pad, "name"),
+                Source = pad,
                 Position = Pt(pad, "x", "y"),
                 Drill = Dbl(pad, "drill"),
                 Diameter = Dbl(pad, "diameter"),
@@ -187,6 +188,7 @@ public static class EagleSchematicReader
             package.Smds.Add(new Smd
             {
                 Name = Str(smd, "name"),
+                Source = smd,
                 Position = Pt(smd, "x", "y"),
                 Width = Dbl(smd, "dx"),
                 Height = Dbl(smd, "dy"),
@@ -196,7 +198,7 @@ public static class EagleSchematicReader
             });
         }
         foreach (var hole in p.Elements("hole"))
-            package.Holes.Add((Pt(hole, "x", "y"), Dbl(hole, "drill")));
+            package.Holes.Add(new Hole { Position = Pt(hole, "x", "y"), Drill = Dbl(hole, "drill"), Source = hole });
         return package;
     }
 
@@ -357,6 +359,7 @@ public static class EagleSchematicReader
     private static Pin ReadPin(XElement p) => new()
     {
         Name = Str(p, "name"),
+        Source = p,
         Position = Pt(p, "x", "y"),
         Rotation = Rotation.Parse((string?)p.Attribute("rot")),
         Length = Str(p, "length", "long") switch

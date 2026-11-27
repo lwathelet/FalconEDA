@@ -47,7 +47,7 @@ public sealed class Wire
     public required Point From { get; set; }
     public required Point To { get; set; }
     public double Width { get; set; } = 0.15;
-    public int Layer { get; init; }
+    public int Layer { get; set; }
 
     /// <summary>Arc angle in degrees; positive is counter-clockwise, 0 is a straight line.</summary>
     public double Curve { get; set; }
@@ -68,12 +68,12 @@ public sealed class Wire
 
 public sealed class Circle
 {
-    public required Point Center { get; init; }
+    public required Point Center { get; set; }
     public required double Radius { get; init; }
 
     /// <summary>Line width; 0 means filled.</summary>
     public double Width { get; set; }
-    public int Layer { get; init; }
+    public int Layer { get; set; }
 
     /// <summary>What this circle was read from (the file's XML), so it is written back unchanged.</summary>
     public object? Source { get; set; }
@@ -83,9 +83,9 @@ public sealed class Circle
 
 public sealed class Polygon
 {
-    public required IReadOnlyList<Point> Vertices { get; init; }
+    public required IReadOnlyList<Point> Vertices { get; set; }
     public double Width { get; set; }
-    public int Layer { get; init; }
+    public int Layer { get; set; }
 
     /// <summary>What this polygon was read from (the file's XML), so it is written back unchanged.</summary>
     public object? Source { get; set; }
@@ -95,10 +95,10 @@ public sealed class Polygon
 
 public sealed class Rectangle
 {
-    public required Point Min { get; init; }
-    public required Point Max { get; init; }
-    public int Layer { get; init; }
-    public Rotation Rotation { get; init; }
+    public required Point Min { get; set; }
+    public required Point Max { get; set; }
+    public int Layer { get; set; }
+    public Rotation Rotation { get; set; }
 
     /// <summary>What this rectangle was read from (the file's XML), so it is written back unchanged.</summary>
     public object? Source { get; set; }
@@ -108,12 +108,12 @@ public sealed class Rectangle
 
 public sealed class Text
 {
-    public required string Value { get; init; }
-    public required Point Position { get; init; }
+    public required string Value { get; set; }
+    public required Point Position { get; set; }
     public double Size { get; set; } = 1.778;
-    public int Layer { get; init; }
-    public Rotation Rotation { get; init; }
-    public Align Align { get; init; } = Align.BottomLeft;
+    public int Layer { get; set; }
+    public Rotation Rotation { get; set; }
+    public Align Align { get; set; } = Align.BottomLeft;
 
     /// <summary>What this text was read from (the file's XML), so it is written back unchanged.</summary>
     public object? Source { get; set; }
@@ -139,20 +139,25 @@ public enum PinFunction { None, Dot, Clock, DotClock }
 
 public sealed class Pin
 {
-    public required string Name { get; init; }
+    public required string Name { get; set; }
+
+    /// <summary>What this pin was read from (the library's XML), so an edited symbol keeps it where unchanged.</summary>
+    public object? Source { get; set; }
+
+    public Pin Clone() => (Pin)MemberwiseClone();
 
     /// <summary>The connection point; the pin line runs from here in the direction of <see cref="Rotation"/>.</summary>
-    public required Point Position { get; init; }
-    public Rotation Rotation { get; init; }
-    public PinLength Length { get; init; } = PinLength.Long;
-    public PinVisible Visible { get; init; } = PinVisible.Both;
-    public PinFunction Function { get; init; }
+    public required Point Position { get; set; }
+    public Rotation Rotation { get; set; }
+    public PinLength Length { get; set; } = PinLength.Long;
+    public PinVisible Visible { get; set; } = PinVisible.Both;
+    public PinFunction Function { get; set; }
 
     /// <summary>Eagle's pin direction (nc, in, out, io, oc, pwr, pas, hiz, sup); io when not given.</summary>
-    public string Direction { get; init; } = "io";
+    public string Direction { get; set; } = "io";
 
     /// <summary>Pins with the same swap level above 0 can be swapped.</summary>
-    public int SwapLevel { get; init; }
+    public int SwapLevel { get; set; }
 
     public double LengthMm => Length switch
     {

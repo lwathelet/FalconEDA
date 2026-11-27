@@ -118,6 +118,12 @@ public static partial class CommandExecutor
         }
 
         var layer = DrawingLayer(editor);
+        // In a symbol, >NAME and >VALUE go on their own layers, as Eagle expects them.
+        // In a package, on tNames (25) and tValues (27).
+        if (value.Equals(">NAME", StringComparison.OrdinalIgnoreCase) && editor.Sheet.IsLibraryElement)
+            layer = editor.Sheet.IsPackage ? 25 : 95;
+        else if (value.Equals(">VALUE", StringComparison.OrdinalIgnoreCase) && editor.Sheet.IsLibraryElement)
+            layer = editor.Sheet.IsPackage ? 27 : 96;
         return StartTool(editor, new TextTool(editor, value, layer));
     }
 

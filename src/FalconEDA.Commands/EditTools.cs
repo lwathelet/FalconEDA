@@ -105,7 +105,7 @@ public sealed class TurnTool : ITool
     }
 
     public string Prompt => _editor.Selection.IsEmpty
-        ? $"{_name}: left-click a part or label. Esc ends."
+        ? $"{_name}: left-click an object. Esc ends."
         : $"{_name}: left-click the point to turn the group around. Esc ends.";
 
     public bool SnapToGrid => true;
@@ -131,6 +131,24 @@ public sealed class TurnTool : ITool
             selection = new Selection();
             selection.Attributes.Add(attribute);
             pivot = position;
+        }
+        else if (_editor.Sheet.ContactAt(p, pickRadius) is { } contact)
+        {
+            selection = new Selection();
+            selection.Contacts.Add(contact);
+            pivot = Sheet.ContactPosition(contact);
+        }
+        else if (_editor.Sheet.SymbolPinAt(p, pickRadius) is { } pin)
+        {
+            selection = new Selection();
+            selection.SymbolPins.Add(pin);
+            pivot = pin.Position;
+        }
+        else if (_editor.Sheet.PlainShapeAt(p, pickRadius) is { } shape)
+        {
+            selection = new Selection();
+            selection.Shapes.Add(shape);
+            pivot = _editor.Grid.Snap(Sheet.Anchor(shape));
         }
         else if (_editor.Sheet.InstanceAt(p, pickRadius) is { } instance)
         {

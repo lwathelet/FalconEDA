@@ -134,7 +134,20 @@ public sealed class DeleteTool : ITool
 
     public void Click(Point p, double pickRadius, int clickCount)
     {
-        if (_editor.Sheet.FindNearest(p, pickRadius) is { } wire)
+        if (_editor.Sheet.ContactAt(p, pickRadius) is { } contact)
+        {
+            _editor.Checkpoint();
+            var selection = new Selection();
+            selection.Contacts.Add(contact);
+            _editor.Sheet.Delete(selection);
+        }
+        else if (_editor.Sheet.SymbolPinAt(p, pickRadius) is { } pin)
+        {
+            _editor.Checkpoint();
+            _editor.Sheet.SymbolPins.Remove(pin);
+            _editor.Sheet.Modified = true;
+        }
+        else if (_editor.Sheet.FindNearest(p, pickRadius) is { } wire)
         {
             _editor.Checkpoint();
             _editor.Sheet.Delete(wire);

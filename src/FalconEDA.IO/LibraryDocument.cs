@@ -91,7 +91,7 @@ public sealed class LibraryClipboard
 /// An Eagle library file (.lbr) open for editing. Changes are made in the file's XML, so everything not changed
 /// is saved exactly as it was read. Each change can be undone.
 /// </summary>
-public sealed class LibraryDocument
+public sealed partial class LibraryDocument
 {
     private readonly Stack<XDocument> _undo = new();
     private readonly Stack<XDocument> _redo = new();
@@ -244,6 +244,99 @@ public sealed class LibraryDocument
         Document = from.Pop();
         IsModified = true;
         return true;
+    }
+
+    /// <summary>
+    /// A symbol as a sheet to edit with the schematic tools: its drawing is the sheet's, with its pins; the layers
+    /// are the library's. Each object keeps its XML, so <see cref="ApplySymbol"/> changes only what was edited.
+    /// </summary>
+    public Schematic OpenSymbol(string name)
+    {
+        var element = Find(Library, LibraryKind.Symbol, name) ?? throw new InvalidOperationException($"There is no symbol {name}.");
+        var symbol = EagleSchematicReader.ReadSymbol(element);
+        var schematic = new Schematic { Name = name };
+        schematic.Layers.AddRange(Layers());
+        var sheet = schematic.AddSheet();
+        sheet.IsSymbol = true;
+        sheet.Description = name;
+        sheet.Plain.Wires.AddRange(symbol.Graphics.Wires);
+        sheet.Plain.Circles.AddRange(symbol.Graphics.Circles);
+        sheet.Plain.Rectangles.AddRange(symbol.Graphics.Rectangles);
+        sheet.Plain.Polygons.AddRange(symbol.Graphics.Polygons);
+        sheet.Plain.Texts.AddRange(symbol.Graphics.Texts);
+        sheet.SymbolPins.AddRange(symbol.Pins);
+        return schematic;
+    }
+
+    /// <summary>Writes an edited symbol back into the library, as one step to undo. Nothing happens when it did not change.</summary>
+    public bool ApplySymbol(string name, Sheet sheet)
+    {
+        if (!sheet.Modified)
+            return false;
+        var element = Find(Library, LibraryKind.Symbol, name) ?? throw new InvalidOperationException($"There is no symbol {name}.");
+        Checkpoint();
+        // The copy kept for undo is a copy; the objects still refer to the elements of this document.
+        SymbolWriter.Write(element, sheet.Plain, sheet.SymbolPins);
+        sheet.Modified = false;
+        return true;
+    }
+
+    /// <summary>A package as a sheet to edit: its drawing on the board layers, its pads, SMDs and holes.</summary>
+    public Schematic OpenPackage(string name)
+    {
+        var element = Find(Library, LibraryKind.Package, name) ?? throw new InvalidOperationException($"There is no package {name}.");
+        var package = EagleSchematicReader.ReadPackage(element);
+        var schematic = new Schematic { Name = name };
+        schematic.Layers.AddRange(Layers());
+        var sheet = schematic.AddSheet();
+        sheet.IsPackage = true;
+        sheet.Description = name;
+        sheet.Plain.Wires.AddRange(package.Graphics.Wires);
+        sheet.Plain.Circles.AddRange(package.Graphics.Circles);
+        sheet.Plain.Rectangles.AddRange(package.Graphics.Rectangles);
+        sheet.Plain.Polygons.AddRange(package.Graphics.Polygons);
+        sheet.Plain.Texts.AddRange(package.Graphics.Texts);
+        sheet.Pads.AddRange(package.Pads);
+        sheet.Smds.AddRange(package.Smds);
+        sheet.Holes.AddRange(package.Holes);
+        return schematic;
+    }
+
+    /// <summary>Opens a symbol or a package for editing.</summary>
+    public Schematic Open(LibraryKind kind, string name) => kind == LibraryKind.Package ? OpenPackage(name) : OpenSymbol(name);
+
+    /// <summary>Writes an edited symbol or package back into the library, as one step to undo.</summary>
+    public bool Apply(LibraryKind kind, string name, Sheet sheet)
+    {
+        if (kind != LibraryKind.Package)
+            return ApplySymbol(name, sheet);
+        if (!sheet.Modified)
+            return false;
+        var element = Find(Library, LibraryKind.Package, name) ?? throw new InvalidOperationException($"There is no package {name}.");
+        Checkpoint();
+        SymbolWriter.WritePackage(element, sheet.Plain, sheet.Pads, sheet.Smds, sheet.Holes);
+        sheet.Modified = false;
+        return true;
+    }
+
+    /// <summary>A new, empty package.</summary>
+    public void AddPackage(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || Contains(LibraryKind.Package, name))
+            throw new InvalidOperationException($"There is already a package named {name}.");
+        Checkpoint();
+        InsertSorted(Library, LibraryKind.Package, new XElement("package", new XAttribute("name", name)));
+    }
+
+    /// <summary>A new, empty symbol.</summary>
+    public void AddSymbol(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || Contains(LibraryKind.Symbol, name))
+            throw new InvalidOperationException($"There is already a symbol named {name}.");
+        Checkpoint();
+        InsertSorted(Library, LibraryKind.Symbol, new XElement("symbol", new XAttribute("name", name)));
     }
 
     /// <summary>Renames an element; a renamed symbol or package is renamed where device sets use it too.</summary>

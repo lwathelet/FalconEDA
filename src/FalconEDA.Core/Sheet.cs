@@ -25,6 +25,25 @@ public sealed partial class Sheet
     /// <summary>What this sheet was read from (the file's XML), so sheets can be added and removed without touching the others.</summary>
     public object? Source { get; set; }
 
+    /// <summary>
+    /// A sheet that is a symbol being edited (library editor): its plain drawing is the symbol's, texts such as
+    /// &gt;NAME are shown as they are, and it has <see cref="SymbolPins"/>.
+    /// </summary>
+    public bool IsSymbol { get; set; }
+
+    /// <summary>The pins of the symbol being edited.</summary>
+    public List<Pin> SymbolPins { get; } = new();
+
+    /// <summary>A sheet that is a package being edited: board layers, with <see cref="Pads"/>, <see cref="Smds"/> and <see cref="Holes"/>.</summary>
+    public bool IsPackage { get; set; }
+
+    public List<Pad> Pads { get; } = new();
+    public List<Smd> Smds { get; } = new();
+    public List<Hole> Holes { get; } = new();
+
+    /// <summary>A symbol or a package being edited in the library editor.</summary>
+    public bool IsLibraryElement => IsSymbol || IsPackage;
+
     /// <summary>True once the drawing on this sheet has changed; unchanged sheets are saved exactly as they were read.</summary>
     public bool Modified { get; set; }
 
@@ -138,9 +157,16 @@ public sealed partial class Sheet
 
         var list = Busses.Any(b => b.Wires.Contains(wire)) ? Busses : Nets;
         var net = list.First(n => n.Wires.Contains(wire));
-        var piece = Net.ConnectedGroups(net.Wires).First(g => g.Contains(wire));
+        var groups = Net.ConnectedGroups(net.Wires);
+        var piece = groups.First(g => g.Contains(wire));
+        // The labels of this segment: those nearest to its wires.
+        var pieceLabels = net.Labels.Where(l => groups.MinBy(g => g.Min(w => w.DistanceTo(l.Position))) == piece).ToList();
         net.Wires.Remove(wire);
         piece.Remove(wire);
+
+        // A segment deleted entirely takes its labels along, as in Eagle: they would name nothing any more.
+        if (piece.Count == 0)
+            net.Labels.RemoveAll(pieceLabels.Contains);
 
         var newNets = new List<Net>();
         if (list == Nets)
@@ -206,7 +232,11 @@ public sealed partial class Sheet
         Plain.Rectangles.Select(r => r.Clone()).ToList(),
         Plain.Texts.Select(t => t.Clone()).ToList(),
         Description,
-        _owner.Description);
+        _owner.Description,
+        SymbolPins.Select(p => p.Clone()).ToList(),
+        Pads.Select(p => p.Clone()).ToList(),
+        Smds.Select(s => s.Clone()).ToList(),
+        Holes.Select(h => h.Clone()).ToList());
 
     public void Restore(SheetSnapshot snapshot)
     {
@@ -227,6 +257,14 @@ public sealed partial class Sheet
         Plain.Rectangles.AddRange(snapshot.Rectangles.Select(r => r.Clone()));
         Plain.Texts.Clear();
         Plain.Texts.AddRange(snapshot.Texts.Select(t => t.Clone()));
+        SymbolPins.Clear();
+        SymbolPins.AddRange(snapshot.SymbolPins.Select(p => p.Clone()));
+        Pads.Clear();
+        Pads.AddRange(snapshot.Pads.Select(p => p.Clone()));
+        Smds.Clear();
+        Smds.AddRange(snapshot.Smds.Select(s => s.Clone()));
+        Holes.Clear();
+        Holes.AddRange(snapshot.Holes.Select(h => h.Clone()));
         Description = snapshot.Description;
         if (_owner.Description != snapshot.SchematicDescription)
         {
@@ -269,4 +307,8 @@ public sealed record SheetSnapshot(
     IReadOnlyList<Rectangle> Rectangles,
     IReadOnlyList<Text> Texts,
     string Description,
-    string SchematicDescription);
+    string SchematicDescription,
+    IReadOnlyList<Pin> SymbolPins,
+    IReadOnlyList<Pad> Pads,
+    IReadOnlyList<Smd> Smds,
+    IReadOnlyList<Hole> Holes);

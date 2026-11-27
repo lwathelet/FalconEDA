@@ -28,6 +28,27 @@ public sealed class Part
         return copy;
     }
 
+    /// <summary>A copy using another package variant (CHANGE PACKAGE).</summary>
+    public Part WithDevice(string device)
+    {
+        var copy = Copy(Name, Technology, Value);
+        return new Part
+        {
+            Name = copy.Name, LibraryKey = LibraryKey, DeviceSet = DeviceSet, Device = device, Technology = Technology,
+            Value = Value, Source = Source,
+        }.CopyAttributesFrom(this);
+    }
+
+    /// <summary>A copy with another technology (CHANGE TECHNOLOGY); the value stays.</summary>
+    public Part WithTechnology(string technology) => Copy(Name, technology, Value);
+
+    private Part CopyAttributesFrom(Part other)
+    {
+        foreach (var (key, attribute) in other.Attributes)
+            Attributes[key] = attribute;
+        return this;
+    }
+
     /// <summary>A copy with a value typed in, for parts without a list of values (as Eagle's VALUE).</summary>
     public Part WithValue(string value) => Copy(Name, Technology, value);
 
@@ -69,10 +90,10 @@ public sealed class PlacedAttribute
     public required string Name { get; init; }
     public Point? Position { get; set; }
     public double Size { get; set; } = 1.778;
-    public int Layer { get; init; }
+    public int Layer { get; set; }
     public Rotation Rotation { get; set; }
     public Align Align { get; init; } = Align.BottomLeft;
-    public AttributeDisplay Display { get; init; } = AttributeDisplay.Value;
+    public AttributeDisplay Display { get; set; } = AttributeDisplay.Value;
 
     public PlacedAttribute Clone() => (PlacedAttribute)MemberwiseClone();
 }
@@ -104,10 +125,10 @@ public sealed class Label
 {
     public required Point Position { get; set; }
     public double Size { get; set; } = 1.778;
-    public int Layer { get; init; } = 95;
+    public int Layer { get; set; } = 95;
     public Rotation Rotation { get; set; }
     public Align Align { get; init; } = Align.BottomLeft;
-    public bool Xref { get; init; }
+    public bool Xref { get; set; }
 
     /// <summary>What this label was read from (the file reader's XML), so a moved label can be updated in place.</summary>
     public object? Source { get; set; }

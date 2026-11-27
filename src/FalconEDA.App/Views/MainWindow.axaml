@@ -73,6 +73,7 @@
                 <MenuItem Header="_Invoke gate" Command="{Binding RunTextCommand}" CommandParameter="INVOKE" />
                 <MenuItem Header="Spli_t wire" Command="{Binding RunTextCommand}" CommandParameter="SPLIT" />
                 <MenuItem Header="Copy st_yle" Command="{Binding RunTextCommand}" CommandParameter="PAINT" />
+                <MenuItem Header="C_hange property" Click="OnChangeMenu" />
                 <MenuItem Header="_Description..." Command="{Binding RunTextCommand}" CommandParameter="DESCRIPTION" />
                 <MenuItem Header="D_NP" Command="{Binding RunTextCommand}" CommandParameter="CHANGE DNP ON" />
                 <MenuItem Header="Populate (no DNP)" Command="{Binding RunTextCommand}" CommandParameter="CHANGE DNP OFF" />
@@ -418,7 +419,11 @@
                         <Path Data="M14,5 V15 H19" Stroke="#495057" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" />
                     </Canvas>
                 </Button>
-                <Border Width="38" Height="38" />
+                <Button Classes="palette" x:Name="ChangeButton" ToolTip.Tip="Change properties: choose one, then click objects or use the group (CHANGE)" CommandParameter="CHANGE">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M14.5,3 A5,5 0 0 0 10.2,10.2 L3.5,16.9 A2.1,2.1 0 0 0 6.5,19.9 L13.2,13.2 A5,5 0 0 0 20.4,8.9 L17.2,12.1 L13.4,11.2 L12.5,7.4 L15.7,4.2 A5,5 0 0 0 14.5,3 Z" Fill="#ADB5BD" Stroke="#495057" StrokeThickness="1.2" StrokeJoin="Round" />
+                    </Canvas>
+                </Button>
 
                 <Button Classes="palette" ToolTip.Tip="Line (WIRE)" Command="{Binding RunTextCommand}" CommandParameter="WIRE">
                     <Canvas Width="24" Height="24">

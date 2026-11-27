@@ -106,14 +106,33 @@ public static partial class CommandExecutor
     /// </summary>
     private static string ChangeCommand(Editor editor, Command command)
     {
+        // In the package editor: pads, SMDs and holes; text size as in the symbol editor.
+        if (editor.Sheet.IsPackage && ChangePackage(editor, command.Arguments) is { } changedPads)
+            return changedPads;
+
+        // In the symbol editor: pin options and text size.
+        if (editor.Sheet.IsLibraryElement && command.Arguments is [WordArgument { Value: var symbolProperty }, var symbolValue, ..]
+            && ChangeSymbol(editor, symbolProperty.ToUpperInvariant(), symbolValue switch
+            {
+                NumberArgument n => n.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                _ => ArgumentText(symbolValue),
+            }) is { } changed)
+            return changed;
+
+        // Lines, shapes, texts, labels, nets and parts.
+        if (ChangeGeneral(editor, command.Arguments) is { } general)
+            return general;
+
         if (command.Arguments is not [WordArgument { Value: var property }, WordArgument { Value: var value }, ..])
-            throw new CommandException("CHANGE: use CHANGE BOM ON|OFF or CHANGE DNP ON|OFF.");
+            throw new CommandException("CHANGE: use LAYER, WIDTH, STYLE, SIZE, TEXT, ALIGN, CLASS, XREF, DISPLAY, PACKAGE, TECHNOLOGY, BOM or DNP"
+                + (editor.Sheet.IsSymbol ? "; for pins DIRECTION, FUNCTION, LENGTH, VISIBLE, SWAPLEVEL" : "")
+                + (editor.Sheet.IsPackage ? "; for pads SHAPE, DIAMETER, DRILL, SMD, ROUNDNESS" : "") + ".");
 
         var isBom = property.ToUpperInvariant() switch
         {
             "BOM" => true,
             "DNP" => false,
-            _ => throw new CommandException($"CHANGE: unknown property {property}; FalconEDA has BOM and DNP."),
+            _ => throw new CommandException($"CHANGE: unknown property {property}; use LAYER, WIDTH, STYLE, SIZE, TEXT, ALIGN, CLASS, XREF, DISPLAY, PACKAGE, TECHNOLOGY, BOM or DNP."),
         };
         var on = value.ToUpperInvariant() switch
         {

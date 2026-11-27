@@ -18,9 +18,19 @@ public sealed class Selection
     /// <summary>Single pins, for SHOW on a net: the pins connected to it, without the rest of their parts.</summary>
     public HashSet<PinRef> Pins { get; } = new();
 
-    public bool IsEmpty => Instances.Count == 0 && WireEnds.Count == 0 && Labels.Count == 0 && Attributes.Count == 0 && Pins.Count == 0;
+    /// <summary>Plain drawing other than lines: circles, rectangles, polygons and texts.</summary>
+    public HashSet<object> Shapes { get; } = new();
 
-    public int Count => Instances.Count + Wires.Count() + Labels.Count + Attributes.Count;
+    /// <summary>Pins of the symbol being edited (library editor).</summary>
+    public HashSet<Pin> SymbolPins { get; } = new();
+
+    /// <summary>Pads, SMDs and holes of the package being edited (library editor).</summary>
+    public HashSet<object> Contacts { get; } = new();
+
+    public bool IsEmpty => Instances.Count == 0 && WireEnds.Count == 0 && Labels.Count == 0 && Attributes.Count == 0 && Pins.Count == 0
+        && Shapes.Count == 0 && SymbolPins.Count == 0 && Contacts.Count == 0;
+
+    public int Count => Instances.Count + Wires.Count() + Labels.Count + Attributes.Count + Shapes.Count + SymbolPins.Count + Contacts.Count;
 
     /// <summary>Wires with at least one end selected.</summary>
     public IEnumerable<Wire> Wires => WireEnds.Select(e => e.Wire).Distinct();
@@ -40,6 +50,9 @@ public sealed class Selection
         WireEnds.UnionWith(other.WireEnds);
         Labels.UnionWith(other.Labels);
         Attributes.UnionWith(other.Attributes);
+        Shapes.UnionWith(other.Shapes);
+        SymbolPins.UnionWith(other.SymbolPins);
+        Contacts.UnionWith(other.Contacts);
     }
 
     /// <summary>Adds what is not selected yet and removes what is (Ctrl+click).</summary>
@@ -49,6 +62,9 @@ public sealed class Selection
         WireEnds.SymmetricExceptWith(other.WireEnds);
         Labels.SymmetricExceptWith(other.Labels);
         Attributes.SymmetricExceptWith(other.Attributes);
+        Shapes.SymmetricExceptWith(other.Shapes);
+        SymbolPins.SymmetricExceptWith(other.SymbolPins);
+        Contacts.SymmetricExceptWith(other.Contacts);
     }
 
     public void Clear()
@@ -58,6 +74,9 @@ public sealed class Selection
         Labels.Clear();
         Attributes.Clear();
         Pins.Clear();
+        Shapes.Clear();
+        SymbolPins.Clear();
+        Contacts.Clear();
     }
 }
 
@@ -71,7 +90,16 @@ public sealed class ClipboardContent
     public List<Net> Nets { get; } = new();
     public List<Wire> Wires { get; } = new();
 
-    public bool IsEmpty => Instances.Count == 0 && Nets.Count == 0 && Wires.Count == 0;
+    /// <summary>Circles, rectangles, polygons and texts of the plain drawing.</summary>
+    public List<object> Shapes { get; } = new();
+
+    /// <summary>Pins of a symbol being edited.</summary>
+    public List<Pin> SymbolPins { get; } = new();
+
+    /// <summary>Pads, SMDs and holes of a package being edited.</summary>
+    public List<object> Contacts { get; } = new();
+
+    public bool IsEmpty => Instances.Count == 0 && Nets.Count == 0 && Wires.Count == 0 && Shapes.Count == 0 && SymbolPins.Count == 0 && Contacts.Count == 0;
 
     /// <summary>A light outline of the content with its reference point at <paramref name="at"/>, to show while placing it.</summary>
     public IEnumerable<Wire> Outline(Point at)

@@ -113,10 +113,11 @@ public static class EagleSchematicWriter
             plain.AddFirst(sheet.Wires.Select(WireElement));
         }
         var shapes = sheet.Plain;
-        WritePlain(plain, "polygon", shapes.Polygons, p => p.Source, (p, e) => p.Source = e, PolygonElement, (e, p) => SetNumber(e, "width", p.Width));
-        WritePlain(plain, "text", shapes.Texts, t => t.Source, (t, e) => t.Source = e, TextElement, (e, t) => SetNumber(e, "size", t.Size));
-        WritePlain(plain, "circle", shapes.Circles, c => c.Source, (c, e) => c.Source = e, CircleElement, (e, c) => SetNumber(e, "width", c.Width));
-        WritePlain(plain, "rectangle", shapes.Rectangles, r => r.Source, (r, e) => r.Source = e, RectangleElement, (_, _) => { });
+        // Kept shapes get what changed (position, size, layer, text...) and keep the rest of their XML.
+        WritePlain(plain, "polygon", shapes.Polygons, p => p.Source, (p, e) => p.Source = e, PolygonElement, (e, p) => SymbolWriter.Update(e, PolygonElement(p)));
+        WritePlain(plain, "text", shapes.Texts, t => t.Source, (t, e) => t.Source = e, TextElement, (e, t) => SymbolWriter.Update(e, TextElement(t)));
+        WritePlain(plain, "circle", shapes.Circles, c => c.Source, (c, e) => c.Source = e, CircleElement, (e, c) => SymbolWriter.Update(e, CircleElement(c)));
+        WritePlain(plain, "rectangle", shapes.Rectangles, r => r.Source, (r, e) => r.Source = e, RectangleElement, (e, r) => SymbolWriter.Update(e, RectangleElement(r)));
 
         var instances = GetOrAdd(element, "instances", "description", "plain", "moduleinsts");
         var newInstances = sheet.Instances.Select(InstanceElement).ToList();
@@ -170,6 +171,8 @@ public static class EagleSchematicWriter
     private static bool TryUpdateInPlace(XElement element, Net net, Schematic schematic, Sheet sheet)
     {
         SetIfChanged(element, "name", net.Name);
+        if (element.Name.LocalName == "net")
+            SetIfChanged(element, "class", net.Class.ToString(CultureInfo.InvariantCulture));
 
         // Wires and labels that are gone (e.g. a short wire that shrank to nothing when a part was moved back).
         var modelSources = net.Wires.Select(w => w.Source).Concat(net.Labels.Select(l => l.Source)).OfType<XElement>().ToHashSet();
@@ -279,6 +282,8 @@ public static class EagleSchematicWriter
         {
             var e = (XElement)label.Source!;
             SetNumber(e, "size", label.Size);
+            SetIfChanged(e, "layer", label.Layer.ToString(CultureInfo.InvariantCulture));
+            SetIfChanged(e, "xref", label.Xref ? "yes" : null);
             SetNumber(e, "x", label.Position.X);
             SetNumber(e, "y", label.Position.Y);
             if (Rotation.Parse((string?)e.Attribute("rot")) != label.Rotation)
@@ -405,6 +410,7 @@ public static class EagleSchematicWriter
                 element = new XElement(source);
                 part.Source = element;
                 element.SetAttributeValue("name", part.Name);
+                SetIfChanged(element, "device", part.Device);
                 SetIfChanged(element, "technology", part.Technology.Length > 0 ? part.Technology : null);
                 SetIfChanged(element, "value", part.Value);
 
@@ -595,6 +601,15 @@ public static class EagleSchematicWriter
             }
             child.SetAttributeValue("rot", attribute.Rotation == default ? null : attribute.Rotation.ToString());
             child.SetAttributeValue("align", attribute.Align == Align.BottomLeft ? null : AlignName(attribute.Align));
+            SetNumber(child, "size", attribute.Size);
+            SetIfChanged(child, "layer", attribute.Layer.ToString(CultureInfo.InvariantCulture));
+            SetIfChanged(child, "display", attribute.Display switch
+            {
+                AttributeDisplay.Off => "off",
+                AttributeDisplay.Name => "name",
+                AttributeDisplay.Both => "both",
+                _ => (string?)child.Attribute("display") is null ? null : "value",
+            });
         }
         return element;
     }
@@ -684,24 +699,24 @@ public static class EagleSchematicWriter
         }
     }
 
-    private static XElement CircleElement(Circle c) => new("circle",
+    internal static XElement CircleElement(Circle c) => new("circle",
         Coord("x", c.Center.X), Coord("y", c.Center.Y), Coord("radius", c.Radius), Coord("width", c.Width), new XAttribute("layer", c.Layer));
 
-    private static XElement RectangleElement(Rectangle r) => new("rectangle",
+    internal static XElement RectangleElement(Rectangle r) => new("rectangle",
         Coord("x1", r.Min.X), Coord("y1", r.Min.Y), Coord("x2", r.Max.X), Coord("y2", r.Max.Y), new XAttribute("layer", r.Layer),
         r.Rotation == default ? null : new XAttribute("rot", r.Rotation.ToString()));
 
-    private static XElement PolygonElement(Polygon p) => new("polygon",
+    internal static XElement PolygonElement(Polygon p) => new("polygon",
         Coord("width", p.Width), new XAttribute("layer", p.Layer),
         p.Vertices.Select(v => new XElement("vertex", Coord("x", v.X), Coord("y", v.Y))));
 
-    private static XElement TextElement(Text t) => new("text",
+    internal static XElement TextElement(Text t) => new("text",
         Coord("x", t.Position.X), Coord("y", t.Position.Y), Coord("size", t.Size), new XAttribute("layer", t.Layer),
         t.Rotation == default ? null : new XAttribute("rot", t.Rotation.ToString()),
         t.Align == Align.BottomLeft ? null : new XAttribute("align", AlignName(t.Align)),
         t.Value);
 
-    private static XElement WireElement(Wire w)
+    internal static XElement WireElement(Wire w)
     {
         var element = new XElement("wire",
             Coord("x1", w.From.X), Coord("y1", w.From.Y), Coord("x2", w.To.X), Coord("y2", w.To.Y),

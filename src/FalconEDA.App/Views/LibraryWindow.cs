@@ -61,18 +61,10 @@ public sealed class LibraryWindow : Window
         foreach (var kind in new[] { LibraryKind.DeviceSet, LibraryKind.Package, LibraryKind.Symbol })
         {
             var list = new ListBox { SelectionMode = SelectionMode.Multiple, ItemTemplate = ItemTemplate() };
-            // Compact rows, as in Eagle's table of contents.
-            list.Styles.Add(new Avalonia.Styling.Style(x => Avalonia.Styling.Selectors.OfType<ListBoxItem>(x))
-            {
-                Setters =
-                {
-                    new Avalonia.Styling.Setter(ListBoxItem.PaddingProperty, new Thickness(4, 0)),
-                    new Avalonia.Styling.Setter(ListBoxItem.MinHeightProperty, 0.0),
-                },
-            });
+            LibraryEditorStyles.Compact(list);
             list.SelectionChanged += (_, _) => OnSelected(kind);
             list.GotFocus += (_, _) => _focused = kind;
-            list.DoubleTapped += (_, _) => Status("Editing devices, packages and symbols comes next; this window manages the library.");
+            list.DoubleTapped += (_, _) => Edit(kind);
             list.ContextMenu = Menu(kind);
             _lists[kind] = list;
             _headers[kind] = new TextBlock { FontWeight = FontWeight.SemiBold, Margin = new Thickness(4, 0, 0, 4) };
@@ -115,6 +107,9 @@ public sealed class LibraryWindow : Window
             return item;
         }
         var menu = new ContextMenu();
+        menu.Items.Add(Item("Edit", () => { Edit(kind); return Task.CompletedTask; }));
+        menu.Items.Add(Item(kind switch { LibraryKind.Symbol => "New symbol...", LibraryKind.Package => "New package...", _ => "New device..." }, () => NewElementAsync(kind)));
+        menu.Items.Add(new Separator());
         menu.Items.Add(Item("Copy", () => { CopySelection(kind); return Task.CompletedTask; }, "Ctrl+C"));
         menu.Items.Add(Item("Paste", PasteAsync, "Ctrl+V"));
         menu.Items.Add(new Separator());
@@ -336,6 +331,72 @@ public sealed class LibraryWindow : Window
         Status(users.Count == 0 ? "No device uses it." : $"{users.Count} device(s) use it.");
     }
 
+    // ---- Editing ----
+
+    private readonly Dictionary<(LibraryKind, string), SymbolEditorWindow> _symbolEditors = new();
+    private readonly Dictionary<string, DeviceEditorWindow> _deviceEditors = new();
+
+    /// <summary>Opens the selected symbol or package in its editor (one window each).</summary>
+    private void Edit(LibraryKind kind)
+    {
+        if (Selected(kind).LastOrDefault() is not { } item)
+            return;
+        if (kind == LibraryKind.DeviceSet)
+        {
+            if (_deviceEditors.TryGetValue(item.Name, out var openDevice))
+            {
+                openDevice.Activate();
+                return;
+            }
+            var device = new DeviceEditorWindow(_document, item.Name, () =>
+            {
+                Reload();
+                ShowPreview(LibraryKind.DeviceSet);
+            });
+            _deviceEditors[item.Name] = device;
+            device.Closed += (_, _) => _deviceEditors.Remove(item.Name);
+            device.Show();
+            return;
+        }
+        if (_symbolEditors.TryGetValue((kind, item.Name), out var open))
+        {
+            open.Activate();
+            return;
+        }
+        var window = new SymbolEditorWindow(_document, kind, item.Name, () =>
+        {
+            Reload();
+            ShowPreview(kind);
+        });
+        _symbolEditors[(kind, item.Name)] = window;
+        window.Closed += (_, _) => _symbolEditors.Remove((kind, item.Name));
+        window.Show();
+    }
+
+    private async Task NewElementAsync(LibraryKind kind)
+    {
+        var noun = kind switch { LibraryKind.Package => "package", LibraryKind.Symbol => "symbol", _ => "device" };
+        var answer = await new InputDialog($"New {noun}", $"Name of the new {noun}:", "").ShowDialog<InputResult?>(this);
+        if (answer is not { Text.Length: > 0 })
+            return;
+        Try(() =>
+        {
+            if (kind == LibraryKind.Package)
+                _document.AddPackage(answer.Text);
+            else if (kind == LibraryKind.Symbol)
+                _document.AddSymbol(answer.Text);
+            else
+                _document.AddDeviceSet(answer.Text);
+        }, $"{noun} {answer.Text} added");
+        var list = _lists[kind];
+        list.SelectedItems?.Clear();
+        if (_items[kind].FirstOrDefault(i => i.Name == answer.Text.Trim()) is { } item)
+        {
+            list.SelectedItem = item;
+            Edit(kind);
+        }
+    }
+
     // ---- Changes ----
 
     private void CopySelection(LibraryKind kind)
@@ -485,6 +546,11 @@ public sealed class LibraryWindow : Window
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
+        // Open symbol editors write their symbols into the library first.
+        foreach (var editor in _symbolEditors.Values.ToList())
+            editor.Close();
+        foreach (var device in _deviceEditors.Values.ToList())
+            device.Close();
         if (!_document.IsModified || _closeConfirmed)
             return;
         e.Cancel = true;
@@ -532,6 +598,24 @@ public sealed class LibraryWindow : Window
                 return;
         }
         e.Handled = true;
+    }
+}
+
+/// <summary>Helpers shared by the library editor's windows.</summary>
+public static class LibraryEditorStyles
+{
+    /// <summary>Compact list rows, as in Eagle's tables.</summary>
+    public static T Compact<T>(T list) where T : ListBox
+    {
+        list.Styles.Add(new Avalonia.Styling.Style(x => Avalonia.Styling.Selectors.OfType<ListBoxItem>(x))
+        {
+            Setters =
+            {
+                new Avalonia.Styling.Setter(ListBoxItem.PaddingProperty, new Thickness(6, 2)),
+                new Avalonia.Styling.Setter(ListBoxItem.MinHeightProperty, 0.0),
+            },
+        });
+        return list;
     }
 }
 

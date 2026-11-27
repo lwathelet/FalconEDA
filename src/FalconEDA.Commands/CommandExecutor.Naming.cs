@@ -14,6 +14,10 @@ public static partial class CommandExecutor
     /// </summary>
     private static string Name(Editor editor, Command command)
     {
+        if (editor.Sheet.IsSymbol && command.Arguments.Count == 0)
+            return NamePin(editor);
+        if (editor.Sheet.IsPackage && command.Arguments.Count == 0)
+            return NamePad(editor);
         switch (command.Arguments)
         {
             case []:
