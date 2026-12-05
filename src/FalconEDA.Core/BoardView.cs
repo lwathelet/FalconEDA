@@ -21,10 +21,12 @@ public static class BoardView
     /// <summary>Drawing only: the signal names written along the tracks of copper layer <paramref name="layer"/>.</summary>
     public static int TrackLabelLayer(int layer) => -100 - layer;
 
-    public static Graphics Build(Board board, IReadOnlyList<Airwire>? airwires = null)
+    /// <param name="keepMirror">Texts of bottom parts keep their mirroring (for manufacturing files); on screen they read normally.</param>
+    /// <param name="signals">Draw the signals' tracks, vias and polygons and the pad labels (off: packages and the board's drawing only).</param>
+    public static Graphics Build(Board board, IReadOnlyList<Airwire>? airwires = null, bool keepMirror = false, bool signals = true)
     {
         var g = new Graphics();
-        Add(g, board.Plain, Transform.Identity, l => l, null);
+        Add(g, board.Plain, Transform.Identity, l => l, null, keepMirror);
         foreach (var hole in board.Holes)
         {
             g.Circles.Add(new Circle { Center = hole.Position, Radius = hole.Drill / 2, Layer = Package.HoleFillLayer });
@@ -35,10 +37,11 @@ public static class BoardView
         {
             if (board.PackageOf(element) is not { } package)
                 continue;
-            var drawing = Package.Draw(package.Graphics, package.Pads, package.Smds, package.Holes, names: false);
+            var drawing = Package.Draw(package.Graphics, package.Pads, package.Smds, package.Holes, names: false,
+                pad => board.Rules.PadDiameter(pad, element.IsBottom ? 16 : 1));
             Func<int, int> layer = element.IsBottom ? Board.Flip : l => l;
             // Unsmashed, the package's >NAME and >VALUE show the element's; smashed, its own placed texts do.
-            Add(g, drawing, element.Transform, layer, text => element.Smashed && text.StartsWith('>') ? null : text switch
+            Add(g, drawing, element.Transform, layer, keepMirror: keepMirror, text: text => element.Smashed && text.StartsWith('>') ? null : text switch
             {
                 ">NAME" => element.Name,
                 ">VALUE" => element.Value,
@@ -63,13 +66,13 @@ public static class BoardView
             }
         }
 
-        foreach (var signal in board.Signals)
+        foreach (var signal in signals ? board.Signals : [])
         {
             g.Wires.AddRange(signal.Wires);
             // A via as Eagle shows it: its copper ring, the drilled hole, and in the hole the layers it joins.
             foreach (var via in signal.Vias)
             {
-                g.Circles.Add(new Circle { Center = via.Position, Radius = via.ShownDiameter / 2, Layer = ViasLayer });
+                g.Circles.Add(new Circle { Center = via.Position, Radius = board.Rules.ViaDiameter(via, 1) / 2, Layer = ViasLayer });
                 g.Circles.Add(new Circle { Center = via.Position, Radius = via.Drill / 2, Layer = Package.DrillLayer });
                 g.Texts.Add(new Text
                 {
@@ -85,6 +88,12 @@ public static class BoardView
             // A polygon is shown by its outline, dashed, as Eagle shows one not poured yet.
             foreach (var polygon in signal.Polygons)
             {
+                // Poured: the copper as it is; not poured yet: the outline, dashed, as Eagle shows it.
+                if (board.Poured.TryGetValue(polygon, out var areas))
+                {
+                    g.Polygons.AddRange(areas);
+                    continue;
+                }
                 for (var i = 0; i < polygon.Vertices.Count; i++)
                     g.Wires.Add(new Wire { From = polygon.Vertices[i], To = polygon.Vertices[(i + 1) % polygon.Vertices.Count], Width = Math.Max(polygon.Width, 0.1), Layer = polygon.Layer, Style = "shortdash" });
             }
@@ -99,7 +108,8 @@ public static class BoardView
             g.Wires.Add(new Wire { From = new Point(x, y - OriginArm), To = new Point(x, y + OriginArm), Width = 0, Layer = layer });
         }
 
-        AddLabels(g, board);
+        if (signals)
+            AddLabels(g, board);
 
         foreach (var airwire in airwires ?? [])
             g.Wires.Add(new Wire { From = airwire.From, To = airwire.To, Width = 0, Layer = UnroutedLayer });
@@ -186,7 +196,7 @@ public static class BoardView
     }
 
     // A package's (or the board's) drawing placed with the element's position and rotation; layers flipped for the bottom.
-    private static void Add(Graphics to, Graphics from, Transform transform, Func<int, int> layer, Func<string, string?>? text)
+    private static void Add(Graphics to, Graphics from, Transform transform, Func<int, int> layer, Func<string, string?>? text, bool keepMirror)
     {
         var mirror = transform.Rotation.Mirror;
         foreach (var w in from.Wires)
@@ -222,7 +232,8 @@ public static class BoardView
                 Position = transform.Apply(t.Position),
                 Size = t.Size,
                 Layer = layer(t.Layer),
-                Rotation = new Rotation(GeometryMath.NormalizeAngle(t.Rotation.Angle + (mirror ? -transform.Rotation.Angle : transform.Rotation.Angle))),
+                Rotation = new Rotation(GeometryMath.NormalizeAngle(t.Rotation.Angle + (mirror ? -transform.Rotation.Angle : transform.Rotation.Angle)),
+                    keepMirror && (t.Rotation.Mirror ^ mirror)),
                 Align = t.Align,
                 Font = t.Font,
                 Ratio = t.Ratio,
@@ -286,10 +297,14 @@ public static class Ratsnest
                 }
             }
             // A polygon (taken as poured) joins what lies in it on its layer.
-            foreach (var polygon in signal.Polygons.Where(p => p.Vertices.Count >= 3))
+            // Poured, each piece of copper joins what lies on it; not poured, the outline is taken as filled.
+            var areas = signal.Polygons.Where(p => p.Vertices.Count >= 3)
+                .SelectMany(p => board.Poured.TryGetValue(p, out var poured) ? poured : [p]);
+            foreach (var area in areas)
             {
                 var inside = Enumerable.Range(0, points.Count)
-                    .Where(i => (points[i].Layer == 0 || points[i].Layer == polygon.Layer) && GeometryMath.InsidePolygon(points[i].At, polygon.Vertices))
+                    .Where(i => (points[i].Layer == 0 || points[i].Layer == area.Layer) && GeometryMath.InsidePolygon(points[i].At, area.Vertices)
+                        && !area.Holes.Any(h => GeometryMath.InsidePolygon(points[i].At, h)))
                     .ToList();
                 foreach (var i in inside.Skip(1))
                     Join(inside[0], i);

@@ -35,6 +35,21 @@ public sealed class BoardWindow : Window
         new("M3,3 H17 L21,7 V21 H3 Z", "#3B6FB6", "#1F4E8C", 1.3), new("M7,3 H15 V9 H7 Z", "#E7F0FB"),
         new("M12,4.5 V7.5", null, "#1F4E8C"), new("M6,13 H18 V21 H6 Z", "White"), new("M8,16 H16 M8,18.5 H14", null, "#ADB5BD", 1),
     ];
+    private static readonly Part[] PourIcon =
+    [
+        new("M3,4 H21 V20 H3 Z", "#E599F7", "#9C36B5", 1.4), new("M9,9 A3,3 0 1 0 15,9 A3,3 0 1 0 9,9 Z", "Black"),
+        new("M7,15 H17", null, "#000000", 2.6),
+    ];
+    private static readonly Part[] DrcIcon =
+    [
+        new("M3,3 H21 V21 H3 Z", "#2F7D4A", "#1B4D2C", 1.2), new("M6,8 H12 L15,11 H19", null, "#F0B429", 1.8),
+        new("M11,18 L14,21 L21,12", null, "White", 2.4),
+    ];
+    private static readonly Part[] CamIcon =
+    [
+        new("M4,2 H16 L20,6 V22 H4 Z", "White", "#495057", 1.4), new("M16,2 V6 H20", null, "#495057", 1.2),
+        new("M7,10 H17 M7,14 H13", null, "#C92A2A", 1.8), new("M7,18 A1.5,1.5 0 1 0 10,18 A1.5,1.5 0 1 0 7,18 Z M12,18 A1.5,1.5 0 1 0 15,18 A1.5,1.5 0 1 0 12,18 Z", "#2F9E44"),
+    ];
     private static readonly Part[] SchematicIcon =
     [
         new("M3,2 H17 L21,6 V22 H3 Z", "White", "#495057", 1.3), new("M17,2 V6 H21", null, "#495057", 1.1),
@@ -247,6 +262,12 @@ public sealed class BoardWindow : Window
             Item(tools[1].Menu, tools[1].Start), Item(tools[2].Menu, tools[2].Start), Item(tools[3].Menu, tools[3].Start),
             Item(tools[4].Menu, tools[4].Start), Item(tools[5].Menu, tools[5].Start)));
         menu.Items.Add(Top("_Draw", Item(tools[6].Menu, tools[6].Start), Item(tools[7].Menu, tools[7].Start)));
+        menu.Items.Add(Top("_Tools",
+            Item("_Pour polygons (RATSNEST)", Pour),
+            Item("_Remove the pour", Unpour),
+            new Separator(),
+            Item("_DRC (design rule check)...", Drc),
+            Item("_CAM processor (Gerber, drill)...", async () => await CamAsync())));
         menu.Items.Add(Top("_View",
             Item("_Fit", () => _canvas.FitAll(), "F5"),
             Item("Zoom _in", () => _canvas.ZoomBy(2)),
@@ -304,6 +325,10 @@ public sealed class BoardWindow : Window
             Icon(TopIcon, "The top side's layers", ShowTop),
             Icon(BottomIcon, "The bottom side's layers", ShowBottom),
             Icon(BothIcon, "Every layer", ShowAll),
+            Separator(),
+            Icon(PourIcon, "Pour the copper polygons (RATSNEST)", Pour),
+            Icon(DrcIcon, "Design rule check (DRC)", Drc),
+            Icon(CamIcon, "CAM processor: Gerber and drill files", async () => await CamAsync()),
         ]);
 
         // Parameter toolbar: routing layer, width, drill and bend.
@@ -459,6 +484,50 @@ public sealed class BoardWindow : Window
     }
 
     private void UpdateTitle() => Title = $"FalconEDA board - {_document.Board.Name}{(_document.IsModified ? " *" : "")}";
+
+    private DrcWindow? _drc;
+
+    // RATSNEST: the polygons poured as they are now; the airwires follow.
+    private void Pour()
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        PolygonPour.Pour(_document.Board);
+        Draw(fit: false);
+        _message.Text = $"Polygons poured ({_document.Board.Poured.Values.Sum(a => a.Count)} areas) in {watch.ElapsedMilliseconds} ms.";
+    }
+
+    private void Unpour()
+    {
+        _document.Board.Poured.Clear();
+        Draw(fit: false);
+        _message.Text = "Polygons shown as outlines again.";
+    }
+
+    private void Drc()
+    {
+        var issues = FalconEDA.Core.Drc.Check(_document.Board);
+        Draw(fit: false);
+        if (_drc is null)
+        {
+            _drc = new DrcWindow(issue =>
+            {
+                _canvas.PreviewMarker = issue.At;
+                _canvas.ShowPoint(issue.At);
+            }, Drc);
+            _drc.Closed += (_, _) =>
+            {
+                _drc = null;
+                _canvas.PreviewMarker = null;
+                _canvas.InvalidateVisual();
+            };
+            _drc.Show(this);
+        }
+        _drc.Show(issues);
+        _drc.Activate();
+        _message.Text = issues.Count == 0 ? "DRC: no errors." : $"DRC: {issues.Count} finding(s).";
+    }
+
+    private async Task CamAsync() => await new CamDialog(_document.Board, _document.Path).ShowDialog(this);
 
     private async Task SwitchToSchematicAsync()
     {

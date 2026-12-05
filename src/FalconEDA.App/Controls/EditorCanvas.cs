@@ -120,6 +120,19 @@ public sealed class EditorCanvas : Control
     public event Action<CorePoint>? PreviewCursorMoved;
     public event Action<CorePoint>? PreviewClicked;
 
+    /// <summary>Without an editor: a place to point out (a DRC finding), drawn as a ring with a cross.</summary>
+    public CorePoint? PreviewMarker { get; set; }
+
+    /// <summary>Brings a point into the middle of the view, close enough to see what is there.</summary>
+    public void ShowPoint(CorePoint p)
+    {
+        _autoFit = false;
+        if (Bounds.Width > 0 && Bounds.Height > 0)
+            _scale = Math.Max(_scale, Math.Min(Bounds.Width, Bounds.Height) / 12);
+        _offset = new Point(Bounds.Width / 2 - p.X * _scale, Bounds.Height / 2 + p.Y * _scale);
+        InvalidateVisual();
+    }
+
     /// <summary>Without an editor: a tool (the board editor's) that gets the clicks and moves, and draws its rubber band.</summary>
     public ITool? PreviewTool { get; set; }
 
@@ -316,6 +329,15 @@ public sealed class EditorCanvas : Control
             DrawDrawing(context, _preview);
             foreach (var wire in PreviewTool?.Preview ?? [])
                 DrawWire(context, wire);
+            if (PreviewMarker is { } pointed)
+            {
+                var m = ToScreen(pointed);
+                context.DrawEllipse(null, MarkerPen, m, 14, 14);
+                context.DrawLine(MarkerPen, m - new Vector(22, 0), m - new Vector(8, 0));
+                context.DrawLine(MarkerPen, m + new Vector(8, 0), m + new Vector(22, 0));
+                context.DrawLine(MarkerPen, m - new Vector(0, 22), m - new Vector(0, 8));
+                context.DrawLine(MarkerPen, m + new Vector(0, 8), m + new Vector(0, 22));
+            }
             return;
         }
         if (Editor is not { } editor || View is not { } view)
@@ -524,10 +546,19 @@ public sealed class EditorCanvas : Control
         var geometry = new StreamGeometry();
         using (var g = geometry.Open())
         {
+            g.SetFillRule(FillRule.EvenOdd);
             g.BeginFigure(ToScreen(polygon.Vertices[0]), true);
             foreach (var v in polygon.Vertices.Skip(1))
                 g.LineTo(ToScreen(v));
             g.EndFigure(true);
+            // A poured polygon's holes, around what it keeps away from.
+            foreach (var hole in polygon.Holes.Where(h => h.Count >= 3))
+            {
+                g.BeginFigure(ToScreen(hole[0]), true);
+                foreach (var v in hole.Skip(1))
+                    g.LineTo(ToScreen(v));
+                g.EndFigure(true);
+            }
         }
         var brush = LayerBrush(polygon.Layer);
         var pen = polygon.Width > 0 ? new Pen(brush, polygon.Width * _scale) : null;

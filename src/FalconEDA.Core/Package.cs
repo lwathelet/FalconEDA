@@ -14,6 +14,12 @@ public sealed class Pad
     public PadShape Shape { get; set; } = PadShape.Round;
     public Rotation Rotation { get; set; }
 
+    /// <summary>Whether the solder mask is opened over it (Eagle's stop).</summary>
+    public bool Stop { get; set; } = true;
+
+    /// <summary>Whether a copper polygon of its signal joins it with thermal bars (else solid).</summary>
+    public bool Thermals { get; set; } = true;
+
     /// <summary>What this pad was read from (the library's XML), so an edited package keeps it where unchanged.</summary>
     public object? Source { get; set; }
 
@@ -35,6 +41,15 @@ public sealed class Smd
 
     /// <summary>Rounding of the corners in percent (100 makes a round or oval pad).</summary>
     public int Roundness { get; set; }
+
+    /// <summary>Whether the solder mask is opened over it.</summary>
+    public bool Stop { get; set; } = true;
+
+    /// <summary>Whether it gets solder paste (Eagle's cream).</summary>
+    public bool Cream { get; set; } = true;
+
+    /// <summary>Whether a copper polygon of its signal joins it with thermal bars (else solid).</summary>
+    public bool Thermals { get; set; } = true;
 
     /// <summary>What this SMD was read from (the library's XML).</summary>
     public object? Source { get; set; }
@@ -91,7 +106,8 @@ public sealed class Package
     /// </summary>
     public Graphics Drawing(bool names = false) => Draw(Graphics, Pads, Smds, Holes, names);
 
-    public static Graphics Draw(Graphics graphics, IEnumerable<Pad> pads, IEnumerable<Smd> smds, IEnumerable<Hole> holes, bool names)
+    public static Graphics Draw(Graphics graphics, IEnumerable<Pad> pads, IEnumerable<Smd> smds, IEnumerable<Hole> holes, bool names,
+        Func<Pad, double>? padDiameter = null)
     {
         var drawing = new Graphics();
         drawing.Wires.AddRange(graphics.Wires);
@@ -109,9 +125,16 @@ public sealed class Package
 
         foreach (var pad in pads)
         {
-            var outline = PadOutline(pad);
+            // On a board the design rules size the pad; in the library it is shown as given.
+            var sized = pad;
+            if (padDiameter is not null)
+            {
+                sized = pad.Clone();
+                sized.Diameter = padDiameter(pad);
+            }
+            var outline = PadOutline(sized);
             if (outline is null)
-                drawing.Circles.Add(new Circle { Center = pad.Position, Radius = pad.ShownDiameter / 2, Layer = PadsLayer });
+                drawing.Circles.Add(new Circle { Center = pad.Position, Radius = sized.ShownDiameter / 2, Layer = PadsLayer });
             else
                 drawing.Polygons.Add(new Polygon { Vertices = outline, Layer = PadsLayer });
             if (pad.Drill > 0)

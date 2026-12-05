@@ -28,6 +28,9 @@ public static class EagleBoardReader
             board.Libraries[Library.Key(read.Name, read.Urn)] = read;
         }
 
+        foreach (var param in element.Element("designrules")?.Elements("param") ?? [])
+            board.Rules.Values[Str(param, "name")] = Str(param, "value");
+
         foreach (var attribute in element.Element("attributes")?.Elements("attribute") ?? [])
             board.Attributes[Str(attribute, "name")] = Str(attribute, "value");
 
@@ -103,6 +106,10 @@ public static class EagleBoardReader
                     Vertices = p.Elements("vertex").Select(v => Pt(v, "x", "y")).ToList(),
                     Width = Dbl(p, "width"),
                     Layer = Int(p, "layer"),
+                    Isolate = Dbl(p, "isolate"),
+                    Rank = Int(p, "rank", 1),
+                    Thermals = Bool(p, "thermals", true),
+                    Orphans = Bool(p, "orphans", false),
                     Source = p,
                 });
             }

@@ -65,6 +65,12 @@ public sealed partial class Board
     public List<NetClass> NetClasses { get; } = [new NetClass(0, "default")];
     public Dictionary<string, string> Attributes { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The board's design rules (Eagle's &lt;designrules&gt;), for pad sizes, polygons, DRC and CAM.</summary>
+    public DesignRules Rules { get; } = new();
+
+    /// <summary>The copper polygons as poured (RATSNEST), each as areas with holes; empty until poured.</summary>
+    public Dictionary<Polygon, IReadOnlyList<Polygon>> Poured { get; } = new();
+
     /// <summary>The package an element places, or null when the board's libraries lack it.</summary>
     public Package? PackageOf(Element element) =>
         Libraries.GetValueOrDefault(element.LibraryKey)?.Packages.GetValueOrDefault(element.Package);
@@ -73,7 +79,8 @@ public sealed partial class Board
     public static int Flip(int layer) => layer switch
     {
         1 => 16, 16 => 1,
-        >= 2 and <= 15 => 17 - layer,
+        // Inner layers stay as they are, as in Eagle: a part on the bottom keeps its layer 2 copper on layer 2.
+
         21 => 22, 22 => 21, 23 => 24, 24 => 23, 25 => 26, 26 => 25, 27 => 28, 28 => 27,
         29 => 30, 30 => 29, 31 => 32, 32 => 31, 33 => 34, 34 => 33, 35 => 36, 36 => 35,
         37 => 38, 38 => 37, 39 => 40, 40 => 39, 41 => 42, 42 => 41, 51 => 52, 52 => 51,

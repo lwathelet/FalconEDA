@@ -173,6 +173,8 @@ public static class EagleSchematicReader
                 Drill = Dbl(pad, "drill"),
                 Diameter = Dbl(pad, "diameter"),
                 Rotation = Rotation.Parse((string?)pad.Attribute("rot")),
+                Stop = Bool(pad, "stop", true),
+                Thermals = Bool(pad, "thermals", true),
                 Shape = Str(pad, "shape", "round") switch
                 {
                     "square" => PadShape.Square,
@@ -195,6 +197,9 @@ public static class EagleSchematicReader
                 Layer = Int(smd, "layer", 1),
                 Rotation = Rotation.Parse((string?)smd.Attribute("rot")),
                 Roundness = Int(smd, "roundness"),
+                Stop = Bool(smd, "stop", true),
+                Cream = Bool(smd, "cream", true),
+                Thermals = Bool(smd, "thermals", true),
             });
         }
         foreach (var hole in p.Elements("hole"))

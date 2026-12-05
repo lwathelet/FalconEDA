@@ -87,6 +87,21 @@ public sealed class Polygon
     public double Width { get; set; }
     public int Layer { get; set; }
 
+    /// <summary>Drawing only: holes cut out of the area (a poured copper polygon has them around what it avoids).</summary>
+    public IReadOnlyList<IReadOnlyList<Point>> Holes { get; set; } = [];
+
+    /// <summary>A copper polygon's distance to other signals' copper (0: the design rules decide).</summary>
+    public double Isolate { get; set; }
+
+    /// <summary>The order copper polygons are poured in: a lower rank first, and the others keep away from it.</summary>
+    public int Rank { get; set; } = 1;
+
+    /// <summary>Pads of its signal joined with thermal bars (else solid).</summary>
+    public bool Thermals { get; set; } = true;
+
+    /// <summary>Keep the pieces that touch nothing of the signal (Eagle's orphans).</summary>
+    public bool Orphans { get; set; }
+
     /// <summary>What this polygon was read from (the file's XML), so it is written back unchanged.</summary>
     public object? Source { get; set; }
 
