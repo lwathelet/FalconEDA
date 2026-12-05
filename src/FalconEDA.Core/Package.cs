@@ -76,6 +76,15 @@ public sealed class Package
     /// </summary>
     public const int PadNamesLayer = -1;
 
+    /// <summary>Drawing only: a drilled hole of a pad or via, shown in the background colour over the copper.</summary>
+    public const int DrillLayer = -2;
+
+    /// <summary>Drawing only: the layers a via joins ("1-16"), written in its hole.</summary>
+    public const int ViaTextLayer = -3;
+
+    /// <summary>Drawing only: a hole (not plated), shown in grey whether or not the Holes layer is, as Eagle does.</summary>
+    public const int HoleFillLayer = -4;
+
     /// <summary>
     /// Everything drawn, pads and SMDs as filled shapes on their layers (pads on Pads, 17), drills and holes as
     /// circles on Holes (45), for showing the package. With <paramref name="names"/>, the pad and SMD names too.
@@ -106,13 +115,16 @@ public sealed class Package
             else
                 drawing.Polygons.Add(new Polygon { Vertices = outline, Layer = PadsLayer });
             if (pad.Drill > 0)
-                drawing.Circles.Add(new Circle { Center = pad.Position, Radius = pad.Drill / 2, Width = 0.05, Layer = HolesLayer });
+                drawing.Circles.Add(new Circle { Center = pad.Position, Radius = pad.Drill / 2, Layer = DrillLayer });
             if (names)
                 drawing.Texts.Add(NameText(pad.Name, pad.Position, pad.ShownDiameter));
         }
 
         foreach (var hole in holes)
+        {
+            drawing.Circles.Add(new Circle { Center = hole.Position, Radius = hole.Drill / 2, Layer = HoleFillLayer });
             drawing.Circles.Add(new Circle { Center = hole.Position, Radius = hole.Drill / 2, Width = 0.1, Layer = HolesLayer });
+        }
         return drawing;
     }
 
@@ -130,7 +142,17 @@ public sealed class Package
     {
         var transform = new Transform(smd.Position, smd.Rotation);
         var (w, h) = (smd.Width / 2, smd.Height / 2);
-        return new[] { new Point(-w, -h), new Point(w, -h), new Point(w, h), new Point(-w, h) }.Select(transform.Apply).ToList();
+        // Roundness rounds the corners: the radius is that share of half the shorter side (100: round or oval).
+        var r = Math.Clamp(smd.Roundness, 0, 100) / 100.0 * Math.Min(w, h);
+        if (r < 1e-6)
+            return new[] { new Point(-w, -h), new Point(w, -h), new Point(w, h), new Point(-w, h) }.Select(transform.Apply).ToList();
+        var points = new List<Point>();
+        foreach (var (cx, cy, start) in new[] { (w - r, -h + r, -90.0), (w - r, h - r, 0.0), (-w + r, h - r, 90.0), (-w + r, -h + r, 180.0) })
+        {
+            for (var i = 0; i <= 6; i++)
+                points.Add(new Point(cx, cy) + Point.Direction(start + 15 * i) * r);
+        }
+        return points.Select(transform.Apply).ToList();
     }
 
     /// <summary>The outline of a pad's copper, or null for a round pad (a circle).</summary>

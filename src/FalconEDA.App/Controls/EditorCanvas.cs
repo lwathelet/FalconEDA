@@ -48,12 +48,19 @@ public sealed class EditorCanvas : Control
         _ => TextFace,
     };
 
-    // The usual 16-colour palette on a black background, indexed by the layer colour stored in Eagle files.
-    internal static readonly IBrush[] Palette = new[]
+    // Eagle's 64-colour palette on a black background (ARGB), indexed by the layer colour stored in Eagle files.
+    // The colours are a little transparent, so that top and bottom copper mix where they cross, as in Eagle.
+    internal static readonly IBrush[] Palette = new uint[]
     {
-        (0, 0, 0), (50, 50, 200), (50, 200, 50), (50, 200, 200), (200, 50, 50), (200, 50, 200), (200, 200, 50), (200, 200, 200),
-        (80, 80, 80), (0, 0, 255), (0, 255, 0), (0, 255, 255), (255, 0, 0), (255, 0, 255), (255, 255, 0), (255, 255, 255),
-    }.Select(c => (IBrush)new SolidColorBrush(Color.FromRgb((byte)c.Item1, (byte)c.Item2, (byte)c.Item3))).ToArray();
+        0xFF000000, 0xCC0696D7, 0xCC3DDC97, 0xCC32C8C8, 0xCCC90D0C, 0xCCFFBA08, 0xCCC8C832, 0xCCC8C8C8,
+        0xB4282828, 0xB40000FF, 0xB400FF00, 0xB400FFFF, 0xCCFF0000, 0xCCFF00FF, 0xCCFFCD07, 0xCCAFD134,
+        0xCCFFE74C, 0xCC91D178, 0xCCFFDDA1, 0xCC5FAD56, 0xCC00BFB2, 0xCC65DEF1, 0xCCC55EA3, 0xCCF56416,
+        0xCCEEC643, 0xCC5E897C, 0xCC6F45B4, 0xCC516363, 0xCCD6A2AD, 0xCCEF476F, 0xCCD4DCFF, 0xCCAFD134,
+        0xC8996699, 0xC8CC9999, 0xC8CC6666, 0xC8660033, 0xC8663366, 0xC8996666, 0xC8336699, 0xC8339999,
+        0xC8CC99CC, 0xC8FFCCCC, 0xC8FF9999, 0xC8990033, 0xC8996699, 0xC8CC9999, 0xC86699CC, 0xC866CCCC,
+        0xC8FBAF5D, 0xC8AFD134, 0x64666666, 0xCCC8C8C8, 0xC87E7E7E, 0xC8969696, 0xC8969696, 0xC8969696,
+        0x00646464, 0x00C8C8C8, 0xC8E3E3E3, 0xC8D62525, 0xC839D437, 0xC8E6E600, 0xC82C7BCE, 0xC89526DE,
+    }.Select(c => (IBrush)new SolidColorBrush(Color.FromUInt32(c))).ToArray();
 
     // Screen = world * scale with Y pointing up; _offset is where world (0, 0) is on screen.
     private double _scale = 4;
@@ -257,13 +264,42 @@ public sealed class EditorCanvas : Control
         InvalidateVisual();
     }
 
-    private bool IsLayerVisible(int layer) => !_layers.TryGetValue(layer, out var l) || l.Visible;
+    private bool IsLayerVisible(int layer) => layer switch
+    {
+        // Drills show with the pads or vias they are in; the via's layer range with the vias.
+        Package.DrillLayer => IsLayerVisible(Package.PadsLayer) || IsLayerVisible(BoardView.ViasLayer),
+        Package.ViaTextLayer => IsLayerVisible(BoardView.ViasLayer),
+        Package.HoleFillLayer => true,
+        // Pad and track labels show with their copper layer.
+        <= -200 => IsLayerVisible(-200 - layer),
+        <= -100 => IsLayerVisible(-100 - layer),
+        _ => !_layers.TryGetValue(layer, out var l) || l.Visible,
+    };
+
+    private static readonly IBrush HoleBrush = new SolidColorBrush(Color.FromRgb(52, 52, 52));
+    private static readonly IBrush ViaTextBrush = new SolidColorBrush(Color.FromRgb(192, 162, 162));
+    private static readonly IBrush PadLabelBrush = new SolidColorBrush(Color.FromRgb(215, 215, 215));
+    private static readonly IBrush TrackLabelBrush = new SolidColorBrush(Color.FromRgb(230, 195, 80));
 
     private IBrush LayerBrush(int layer)
     {
         if (layer == Package.PadNamesLayer)
             return Brushes.Black;
+        if (layer == Package.DrillLayer)
+            return PrintMode ? Brushes.White : Brushes.Black;
+        if (layer == Package.ViaTextLayer)
+            return PrintMode ? Brushes.Black : ViaTextBrush;
+        if (layer == Package.HoleFillLayer)
+            return PrintMode ? Brushes.White : HoleBrush;
+        if (layer <= -100)
+            return PrintMode ? Brushes.Black : layer <= -200 ? PadLabelBrush : TrackLabelBrush;
         var brush = _layers.TryGetValue(layer, out var l) && l.Color >= 0 && l.Color < Palette.Length ? Palette[l.Color] : Brushes.White;
+        if ((_solidLayer || PrintMode) && brush is ISolidColorBrush { Color: { A: < 255 } see })
+        {
+            var solid = Color.FromRgb(see.R, see.G, see.B);
+            if (!SolidBrushes.TryGetValue(solid, out brush!))
+                SolidBrushes[solid] = brush = new SolidColorBrush(solid);
+        }
         if (!PrintMode)
             return brush;
         // On paper: black, or the layer colour unless it is too light to see on white.
@@ -355,16 +391,59 @@ public sealed class EditorCanvas : Control
     }
 
     // The drawing itself, on the visible layers.
+    // The order Eagle stacks layers in: bottom copper, inner layers, top copper, then pads and vias, the drilled
+    // holes punched through them, the other layers by number, and last the names written on pads and tracks.
+    private static int DrawRank(int layer) => layer switch
+    {
+        16 => 0,
+        >= 2 and <= 15 => 17 - layer,
+        1 => 20,
+        Package.PadsLayer or BoardView.ViasLayer => 30 + layer,
+        Package.DrillLayer or Package.HoleFillLayer => 60,
+        >= 19 => 100 + layer,
+        _ => 10000,
+    };
+
+    // Inside a layer's group its colour is drawn solid; the group gets the colour's transparency once, as Eagle
+    // does, so tracks that overlap at a corner do not look darker there.
+    private bool _solidLayer;
+    private static readonly Dictionary<Color, IBrush> SolidBrushes = new();
+
     private void DrawDrawing(DrawingContext context, SheetView view)
     {
-        foreach (var polygon in view.Polygons.Where(p => IsLayerVisible(p.Layer)))
-            DrawPolygon(context, polygon);
-        foreach (var circle in view.Circles.Where(c => IsLayerVisible(c.Layer)))
-            DrawCircle(context, circle);
-        foreach (var wire in view.Wires.Where(w => IsLayerVisible(w.Layer)))
-            DrawWire(context, wire);
-        foreach (var text in view.Texts.Where(t => IsLayerVisible(t.Layer)))
-            DrawText(context, text);
+        var polygons = view.Polygons.ToLookup(p => p.Layer);
+        var circles = view.Circles.ToLookup(c => c.Layer);
+        var wires = view.Wires.ToLookup(w => w.Layer);
+        var texts = view.Texts.ToLookup(t => t.Layer);
+        var layers = polygons.Select(g => g.Key).Concat(circles.Select(g => g.Key)).Concat(wires.Select(g => g.Key)).Concat(texts.Select(g => g.Key))
+            .Distinct().OrderBy(DrawRank).ThenBy(l => l);
+        foreach (var layer in layers)
+        {
+            if (!IsLayerVisible(layer))
+                continue;
+            var alpha = !PrintMode && LayerBrush(layer) is ISolidColorBrush { Color.A: < 255 } see ? see.Color.A / 255.0 : 1;
+            // An opacity mask draws the layer into a group of its own, then lays it down at the colour's opacity.
+            DrawingContext.PushedState? group = alpha < 1
+                ? context.PushOpacityMask(new SolidColorBrush(Color.FromArgb((byte)Math.Round(alpha * 255), 255, 255, 255)), new Rect(Bounds.Size))
+                : null;
+            _solidLayer = true;
+            try
+            {
+                foreach (var polygon in polygons[layer])
+                    DrawPolygon(context, polygon);
+                foreach (var circle in circles[layer])
+                    DrawCircle(context, circle);
+                foreach (var wire in wires[layer])
+                    DrawWire(context, wire);
+                foreach (var text in texts[layer])
+                    DrawText(context, text);
+            }
+            finally
+            {
+                _solidLayer = false;
+                group?.Dispose();
+            }
+        }
     }
 
     /// <summary>The grid as thin lines; while they would be closer than a few pixels, only every second, fourth... is drawn.</summary>

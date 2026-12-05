@@ -37,6 +37,63 @@ public class BoardEditingTests
         Assert.Equal(new Point(10, 5), r1.Position);
     }
 
+    private static void Near(Point expected, Point actual) =>
+        Assert.True(expected.DistanceTo(actual) < 1e-6, $"expected {expected}, got {actual}");
+
+    [Fact]
+    public void Move_slides_a_track_segment_and_the_tracks_joined_to_it_stretch()
+    {
+        var board = EagleBoardReader.Read(XDocument.Parse(Text), "t");
+        var editor = new BoardEditor(board, 0.1);
+        var wires = B(board).Wires;
+        editor.StartMove();
+        editor.Tool!.Click(new Point(19.2, 20.05), 0.2, 1);   // the middle of the top track
+        editor.Tool.Move(new Point(19.2, 22));
+        editor.Tool.Click(new Point(19.2, 22), 0.2, 1);
+        Near(new Point(9.2, 22), wires[1].From);
+        Near(new Point(29.2, 22), wires[1].To);
+        Near(new Point(9.2, 22), wires[0].To);           // the joined track stretched
+        Near(new Point(9.2, 10), wires[0].From);         // its other end stays on the pad
+        Near(new Point(29.2, 20), wires[2].From);        // the bottom track (other layer) stays at the via
+        Assert.True(editor.CanUndo);
+        editor.Undo();
+        Near(new Point(9.2, 20), B(board).Wires[1].From);
+    }
+
+    [Fact]
+    public void Move_drags_a_corner_and_carries_a_via_with_its_tracks()
+    {
+        var board = EagleBoardReader.Read(XDocument.Parse(Text), "t");
+        var editor = new BoardEditor(board, 0.1);
+        var wires = B(board).Wires;
+        editor.StartMove();
+        editor.Tool!.Click(new Point(9.25, 19.9), 0.2, 1);    // near the corner of the first two tracks
+        editor.Tool.Move(new Point(8, 21));
+        editor.Tool.Click(new Point(8, 21), 0.2, 1);
+        Near(new Point(8, 21), wires[0].To);
+        Near(new Point(8, 21), wires[1].From);
+
+        editor.Tool.Click(new Point(29.2, 20), 0.2, 1);       // the via
+        editor.Tool.Move(new Point(30, 21));
+        editor.Tool.Click(new Point(30, 21), 0.2, 1);
+        Near(new Point(30, 21), B(board).Vias[0].Position);
+        Near(new Point(30, 21), wires[1].To);
+        Near(new Point(30, 21), wires[2].From);
+    }
+
+    [Fact]
+    public void Escape_puts_a_carried_track_back()
+    {
+        var board = EagleBoardReader.Read(XDocument.Parse(Text), "t");
+        var editor = new BoardEditor(board, 0.1);
+        editor.StartMove();
+        editor.Tool!.Click(new Point(19.2, 20), 0.2, 1);
+        editor.Tool.Move(new Point(19.2, 25));
+        editor.Tool.Cancel();
+        Near(new Point(9.2, 20), B(board).Wires[1].From);
+        Assert.False(editor.CanUndo);
+    }
+
     [Fact]
     public void Rotate_and_mirror_turn_and_flip_a_part()
     {

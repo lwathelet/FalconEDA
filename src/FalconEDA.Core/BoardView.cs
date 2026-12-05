@@ -12,12 +12,24 @@ public static class BoardView
     public const int UnroutedLayer = 19;
     public const int ViasLayer = 18;
 
+    /// <summary>Half the size of the cross marking an element's origin.</summary>
+    public const double OriginArm = 0.635;
+
+    /// <summary>Drawing only: the pad name and signal written in the pads of copper layer <paramref name="layer"/> (17: through-hole pads).</summary>
+    public static int PadLabelLayer(int layer) => -200 - layer;
+
+    /// <summary>Drawing only: the signal names written along the tracks of copper layer <paramref name="layer"/>.</summary>
+    public static int TrackLabelLayer(int layer) => -100 - layer;
+
     public static Graphics Build(Board board, IReadOnlyList<Airwire>? airwires = null)
     {
         var g = new Graphics();
         Add(g, board.Plain, Transform.Identity, l => l, null);
         foreach (var hole in board.Holes)
+        {
+            g.Circles.Add(new Circle { Center = hole.Position, Radius = hole.Drill / 2, Layer = Package.HoleFillLayer });
             g.Circles.Add(new Circle { Center = hole.Position, Radius = hole.Drill / 2, Width = 0.1, Layer = Package.HolesLayer });
+        }
 
         foreach (var element in board.Elements.Values)
         {
@@ -54,10 +66,21 @@ public static class BoardView
         foreach (var signal in board.Signals)
         {
             g.Wires.AddRange(signal.Wires);
+            // A via as Eagle shows it: its copper ring, the drilled hole, and in the hole the layers it joins.
             foreach (var via in signal.Vias)
             {
                 g.Circles.Add(new Circle { Center = via.Position, Radius = via.ShownDiameter / 2, Layer = ViasLayer });
-                g.Circles.Add(new Circle { Center = via.Position, Radius = via.Drill / 2, Width = 0.05, Layer = Package.HolesLayer });
+                g.Circles.Add(new Circle { Center = via.Position, Radius = via.Drill / 2, Layer = Package.DrillLayer });
+                g.Texts.Add(new Text
+                {
+                    Value = $"{via.From}-{via.To}",
+                    Position = via.Position,
+                    Size = via.Drill * 0.38,
+                    Layer = Package.ViaTextLayer,
+                    Align = new Align(HAlign.Center, VAlign.Center),
+                    Font = "vector",
+                    Ratio = 12,
+                });
             }
             // A polygon is shown by its outline, dashed, as Eagle shows one not poured yet.
             foreach (var polygon in signal.Polygons)
@@ -67,9 +90,99 @@ public static class BoardView
             }
         }
 
+        // Each element's origin: a small cross on tOrigins, or bOrigins for the bottom.
+        foreach (var element in board.Elements.Values)
+        {
+            var layer = element.IsBottom ? 24 : 23;
+            var (x, y) = (element.Position.X, element.Position.Y);
+            g.Wires.Add(new Wire { From = new Point(x - OriginArm, y), To = new Point(x + OriginArm, y), Width = 0, Layer = layer });
+            g.Wires.Add(new Wire { From = new Point(x, y - OriginArm), To = new Point(x, y + OriginArm), Width = 0, Layer = layer });
+        }
+
+        AddLabels(g, board);
+
         foreach (var airwire in airwires ?? [])
             g.Wires.Add(new Wire { From = airwire.From, To = airwire.To, Width = 0, Layer = UnroutedLayer });
         return g;
+    }
+
+    // As Eagle writes them when zoomed in: in each pad its name and, below it, its signal; along each straight
+    // track its signal. The canvas leaves out what would be too small to read.
+    private static void AddLabels(Graphics g, Board board)
+    {
+        var signalOf = new Dictionary<(string, string), string>();
+        foreach (var signal in board.Signals)
+        {
+            foreach (var contact in signal.Contacts)
+                signalOf[contact] = signal.Name;
+        }
+        var centred = new Align(HAlign.Center, VAlign.Center);
+        foreach (var element in board.Elements.Values)
+        {
+            if (board.PackageOf(element) is not { } package)
+                continue;
+            var transform = element.Transform;
+            // The direction of a pad's long side on the board, from its own turn and the element's.
+            double Along(double own) => (element.Rotation.Mirror ? -1 : 1) * (own + element.Rotation.Angle);
+            foreach (var pad in package.Pads)
+            {
+                var d = pad.ShownDiameter;
+                var (length, angle) = pad.Shape is PadShape.Long or PadShape.Offset ? (2 * d, Along(pad.Rotation.Angle)) : (d, 0.0);
+                Label(element.Name, pad.Name, transform.Apply(pad.Position), length, d, angle, Package.PadsLayer);
+            }
+            foreach (var smd in package.Smds)
+            {
+                var wide = smd.Width >= smd.Height;
+                Label(element.Name, smd.Name, transform.Apply(smd.Position), Math.Max(smd.Width, smd.Height), Math.Min(smd.Width, smd.Height),
+                    Along(smd.Rotation.Angle + (wide ? 0 : 90)), element.IsBottom ? Board.Flip(smd.Layer) : smd.Layer);
+            }
+        }
+
+        // A pad's name and, under it, its signal: written along the pad's long side and sized so both fit in it.
+        void Label(string element, string pad, Point at, double length, double width, double angle, int layer)
+        {
+            var hasSignal = signalOf.TryGetValue((element, pad), out var name);
+            var lines = hasSignal ? 2 : 1;
+            var longest = Math.Max(pad.Length, hasSignal ? name!.Length : 0);
+            var size = Math.Min(Math.Min(width / (1.35 * lines), length * 0.9 / (0.75 * Math.Max(1, longest))), 1.2);
+            // Read from left to right, or from the bottom up.
+            angle = GeometryMath.NormalizeAngle(angle);
+            if (angle > 90.001 && angle <= 270.001)
+                angle = GeometryMath.NormalizeAngle(angle - 180);
+            var normal = Point.Direction(angle + 90) * (size * 0.65);
+            var rotation = new Rotation(angle);
+            var labelLayer = PadLabelLayer(layer);
+            g.Texts.Add(new Text { Value = pad, Position = hasSignal ? at + normal : at, Size = size, Layer = labelLayer, Align = centred, Rotation = rotation });
+            if (hasSignal)
+                g.Texts.Add(new Text { Value = name!, Position = at - normal, Size = size, Layer = labelLayer, Align = centred, Rotation = rotation });
+        }
+
+        foreach (var signal in board.Signals)
+        {
+            foreach (var wire in signal.Wires.Where(w => w.Layer is >= 1 and <= 16 && w.Curve == 0 && w.Width > 0))
+            {
+                var size = wire.Width * 0.7;
+                var length = wire.From.DistanceTo(wire.To);
+                // Only where the name fits well inside the track's length.
+                if (length < signal.Name.Length * size * 0.8 + 2 * wire.Width)
+                    continue;
+                var angle = Math.Atan2(wire.To.Y - wire.From.Y, wire.To.X - wire.From.X) * 180 / Math.PI;
+                // Read from left to right (or bottom to top).
+                if (angle > 90.001)
+                    angle -= 180;
+                else if (angle <= -89.999)
+                    angle += 180;
+                g.Texts.Add(new Text
+                {
+                    Value = signal.Name,
+                    Position = new Point((wire.From.X + wire.To.X) / 2, (wire.From.Y + wire.To.Y) / 2),
+                    Size = size,
+                    Layer = TrackLabelLayer(wire.Layer),
+                    Rotation = new Rotation(GeometryMath.NormalizeAngle(angle)),
+                    Align = centred,
+                });
+            }
+        }
     }
 
     // A package's (or the board's) drawing placed with the element's position and rotation; layers flipped for the bottom.

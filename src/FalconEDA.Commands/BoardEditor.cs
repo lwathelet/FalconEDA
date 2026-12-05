@@ -187,53 +187,153 @@ public sealed class BoardClickTool : ITool
     public void Cancel() => _editor.Use(null);
 }
 
-/// <summary>MOVE: click a part to carry it (its tracks follow), right-click turns it, click again to put it down.</summary>
+/// <summary>
+/// MOVE: click a part to carry it (its tracks follow) and right-click to turn it; click a track near its end to
+/// drag that corner, or along its middle to slide the segment (the tracks joined to it stretch); click a via to
+/// carry it with its tracks. Click again to put it down; Esc puts it back.
+/// </summary>
 public sealed class BoardMoveTool : ITool
 {
     private readonly BoardEditor _editor;
     private Element? _carried;
+    // What a track or via move drags along: each wire end (From or To) and vias, moved by the same step.
+    private readonly List<(Wire Wire, bool From)> _ends = new();
+    private Via? _via;
+    private string? _what;
     private BoardSnapshot? _before;
     private Point _last;
 
     public BoardMoveTool(BoardEditor editor) => _editor = editor;
 
-    public string Prompt => "MOVE: click a part to carry it, right-click turns it, click to put it down. Esc puts it back.";
-    public bool SnapToGrid => true;
+    public string Prompt => "MOVE: click a part, a track (near its end for a corner, in its middle for the segment) or a via; click to put it down. Right-click turns a part; Esc puts it back.";
+
+    // Picking uses the exact mouse position (a thin track can lie between grid points); what is carried snaps.
+    public bool SnapToGrid => false;
     public IReadOnlyList<Wire> Preview => [];
+    private bool Carrying => _what is not null;
 
     public void Click(Point p, double pickRadius, int clickCount)
     {
-        if (_carried is null)
+        if (!Carrying)
         {
-            var element = _editor.Board.ElementAt(p);
-            if (element is null)
-                return;
-            if (element.Locked)
-            {
-                _editor.Say($"{element.Name} is locked.");
-                return;
-            }
-            _before = _editor.Board.Capture();
-            _carried = element;
-            // The part's origin snaps to the grid as it is carried, as in Eagle.
-            var snapped = _editor.Snap(element.Position);
-            _editor.Board.Move(element, snapped - element.Position);
-            _last = p;
-            _editor.Say($"Moving {element.Name}.");
-            _editor.Refresh();
+            Pick(p, pickRadius);
             return;
         }
         _editor.Commit(_before!);
-        _editor.Say($"{_carried.Name} at ({_carried.Position.X:0.###} {_carried.Position.Y:0.###}){(_carried.IsBottom ? ", bottom" : "")}.");
-        _carried = null;
+        _editor.Say(_carried is { } part
+            ? $"{part.Name} at ({part.Position.X:0.###} {part.Position.Y:0.###}){(part.IsBottom ? ", bottom" : "")}."
+            : $"{_what} moved.");
+        Drop();
+    }
+
+    private void Pick(Point p, double pickRadius)
+    {
+        var board = _editor.Board;
+        _before = board.Capture();
+
+        // A via, then a track, then a part: the copper on top is what the click meant.
+        if (board.ViaAt(p, pickRadius) is var (viaSignal, via))
+        {
+            _via = via;
+            _ends.AddRange(EndsAt(viaSignal, via.Position, layer: 0));
+            _what = $"Via of {viaSignal.Name}";
+            Start(via.Position);
+            return;
+        }
+        if (board.TrackAt(p, pickRadius) is var (signal, wire))
+        {
+            var length = wire.From.DistanceTo(wire.To);
+            var corner = Math.Min(Math.Max(pickRadius * 2, wire.Width), length / 4);
+            if (wire.From.DistanceTo(p) <= corner || wire.To.DistanceTo(p) <= corner)
+            {
+                var end = wire.From.DistanceTo(p) <= wire.To.DistanceTo(p) ? wire.From : wire.To;
+                _ends.AddRange(EndsAt(signal, end, wire.Layer));
+                _what = $"Corner of {signal.Name}";
+                Start(end);
+            }
+            else
+            {
+                // The segment slides; the tracks meeting its ends stretch with them.
+                _ends.Add((wire, true));
+                _ends.Add((wire, false));
+                _ends.AddRange(EndsAt(signal, wire.From, wire.Layer).Concat(EndsAt(signal, wire.To, wire.Layer)).Where(e => e.Wire != wire));
+                _what = $"Track of {signal.Name}";
+                // A segment keeps its offset to the grid; it moves by whole grid steps.
+                _last = _editor.Snap(p);
+                Begin();
+            }
+            return;
+        }
+        if (board.ElementAt(p) is { } element)
+        {
+            if (element.Locked)
+            {
+                _editor.Say($"{element.Name} is locked.");
+                _before = null;
+                return;
+            }
+            _carried = element;
+            _what = element.Name;
+            // The part's origin snaps to the grid as it is carried, as in Eagle.
+            board.Move(element, _editor.Snap(element.Position) - element.Position);
+            _last = _editor.Snap(p);
+            Begin();
+            return;
+        }
         _before = null;
+    }
+
+    // A corner or via: it jumps onto the grid at once and then follows the mouse.
+    private void Start(Point at)
+    {
+        var snapped = _editor.Snap(at);
+        Shift(snapped - at);
+        _last = snapped;
+        Begin();
+    }
+
+    private void Begin()
+    {
+        _editor.Say($"Moving {_what}.");
+        _editor.Refresh();
+    }
+
+    // The ends of the signal's tracks on this layer (0: any) that are at this point.
+    private static IEnumerable<(Wire Wire, bool From)> EndsAt(Signal signal, Point at, int layer)
+    {
+        foreach (var w in signal.Wires.Where(w => layer == 0 || w.Layer == layer))
+        {
+            if (w.From.DistanceTo(at) < 1e-4)
+                yield return (w, true);
+            if (w.To.DistanceTo(at) < 1e-4)
+                yield return (w, false);
+        }
+    }
+
+    private void Shift(Point delta)
+    {
+        foreach (var (wire, from) in _ends.Distinct())
+        {
+            if (from)
+                wire.From += delta;
+            else
+                wire.To += delta;
+        }
+        if (_via is not null)
+            _via.Position += delta;
     }
 
     public void Move(Point p)
     {
-        if (_carried is null || p.DistanceTo(_last) < 1e-9)
+        if (!Carrying)
             return;
-        _editor.Board.Move(_carried, p - _last);
+        p = _editor.Snap(p);
+        if (p.DistanceTo(_last) < 1e-9)
+            return;
+        if (_carried is not null)
+            _editor.Board.Move(_carried, p - _last);
+        else
+            Shift(p - _last);
         _last = p;
         _editor.Refresh();
     }
@@ -248,15 +348,23 @@ public sealed class BoardMoveTool : ITool
 
     public void Cancel()
     {
-        if (_carried is null)
+        if (!Carrying)
         {
             _editor.Use(null);
             return;
         }
         _editor.Board.Restore(_before!);
-        _carried = null;
-        _before = null;
+        Drop();
         _editor.Refresh();
+    }
+
+    private void Drop()
+    {
+        _carried = null;
+        _via = null;
+        _ends.Clear();
+        _what = null;
+        _before = null;
     }
 }
 
