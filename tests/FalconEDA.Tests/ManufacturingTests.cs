@@ -76,6 +76,86 @@ public class ManufacturingTests
     }
 
     [Fact]
+    public void A_track_thinner_than_its_net_class_asks_is_a_width_error()
+    {
+        var board = Read("<signal name=\"RF1\" class=\"1\"><wire x1=\"30\" y1=\"20\" x2=\"40\" y2=\"20\" width=\"0.3\" layer=\"1\"/></signal>", polygon: "");
+        board.NetClasses.Add(new NetClass(1, "RF", Width: 0.362));
+        var width = Assert.Single(Drc.Check(board), i => i.Kind == "Width");
+        Assert.Contains("net class RF", width.Text);
+        Assert.StartsWith("3,1,", width.Hash);
+    }
+
+    [Fact]
+    public void A_track_of_another_signal_between_two_pins_of_an_ic_is_found()
+    {
+        // An 8-pin IC (pins 0.3 x 1.2 at 0.65 pitch, two rows): S passes between pins 1 and 2 (it is not theirs);
+        // T, pin 3's signal, squeezes between pins 3 and 4 to reach it, which is not reported.
+        var smds = string.Concat(Enumerable.Range(0, 4).Select(i => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"<smd name=\"{i + 1}\" x=\"{i * 0.65}\" y=\"0\" dx=\"0.3\" dy=\"1.2\" layer=\"1\"/><smd name=\"{8 - i}\" x=\"{i * 0.65}\" y=\"4\" dx=\"0.3\" dy=\"1.2\" layer=\"1\"/>")));
+        var text = BoardText
+            .Replace("</packages>", $"<package name=\"SO8\">{smds}</package></packages>")
+            .Replace("</elements>", "<element name=\"U1\" library=\"rcl\" package=\"SO8\" value=\"\" x=\"30\" y=\"20\"/></elements>")
+            .Replace("</signals>", "<signal name=\"S\"><wire x1=\"30.325\" y1=\"17\" x2=\"30.325\" y2=\"22\" width=\"0.15\" layer=\"1\"/></signal>"
+                + "<signal name=\"T\"><contactref element=\"U1\" pad=\"3\"/><wire x1=\"31.625\" y1=\"17\" x2=\"31.625\" y2=\"20\" width=\"0.15\" layer=\"1\"/><wire x1=\"31.625\" y1=\"20\" x2=\"31.3\" y2=\"20\" width=\"0.15\" layer=\"1\"/></signal></signals>");
+        var issues = Drc.Check(EagleBoardReader.Read(XDocument.Parse(text), "t")).Where(i => i.Kind == "Between pins").ToList();
+        var found = Assert.Single(issues);
+        Assert.Equal("Track of S runs between pins U1.1 and 2.", found.Text);
+        Assert.NotEmpty(found.Outline);
+    }
+
+    [Fact]
+    public void Copper_exactly_at_the_clearance_is_not_an_error()
+    {
+        // B's track at x 9.2 is 0.2 wide; a 0.15 wide track at 9.575 is exactly 0.2 mm (the rule) away.
+        var board = Read("<signal name=\"C\"><wire x1=\"9.575\" y1=\"12\" x2=\"9.575\" y2=\"18\" width=\"0.15\" layer=\"1\"/></signal>", polygon: "");
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind == "Clearance" && i.Text.Contains("of C"));
+    }
+
+    [Fact]
+    public void Findings_approved_in_eagle_or_here_are_marked_approved()
+    {
+        var c = "<signal name=\"C\"><wire x1=\"9.45\" y1=\"12\" x2=\"9.45\" y2=\"18\" width=\"0.15\" layer=\"1\"/></signal>";
+        var board = Read(c, polygon: "");
+        var clearance = Drc.Check(board).Where(i => i.Kind == "Clearance" && i.Text.Contains("of C")).ToList();
+        Assert.NotEmpty(clearance);
+        Assert.All(clearance, i => Assert.False(i.Approved));
+
+        // Eagle approved as many clearance findings (code 5) on layer 1: they count as approved in Eagle.
+        foreach (var _ in clearance)
+            board.ApprovedErrors.Add($"5,1,{Guid.NewGuid():N}"[..21]);
+        Assert.All(Drc.Check(board).Where(i => i.Kind == "Clearance" && i.Text.Contains("of C")), i => Assert.True(i.ApprovedImported));
+
+        // Approved here: by its own checksum, and kept through saving the board.
+        board = Read(c, polygon: "");
+        var issue = Drc.Check(board).First(i => i.Kind == "Clearance" && i.Text.Contains("of C"));
+        board.ApprovedErrors.Add(issue.Hash);
+        var again = Drc.Check(board).First(i => i.Hash == issue.Hash);
+        Assert.True(again.Approved);
+        Assert.False(again.ApprovedImported);
+        Assert.StartsWith("5,1,", issue.Hash);
+    }
+
+    [Fact]
+    public void Approved_findings_are_saved_in_the_board()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"falcon-drc-{Guid.NewGuid():N}.brd");
+        File.WriteAllText(path, BoardText);
+        try
+        {
+            var document = BoardDocument.Load(path);
+            document.Board.ApprovedErrors.Add("5,1,0123456789abcdef");
+            document.IsModified = true;
+            document.Save();
+            Assert.Contains("<approved hash=\"5,1,0123456789abcdef\"/>", File.ReadAllText(path));
+            Assert.Equal(["5,1,0123456789abcdef"], BoardDocument.Load(path).Board.ApprovedErrors);
+        }
+        finally
+        {
+            foreach (var file in Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + ".*"))
+                File.Delete(file);
+        }
+    }
+
+    [Fact]
     public void Gerber_files_flash_pads_draw_tracks_and_fill_polygons()
     {
         var board = Read();
@@ -124,6 +204,35 @@ public class ManufacturingTests
         Assert.Equal(1, job.Layers[0].CopperIndex);
         Assert.Equal("Out/drill_%FROM_%TO.xln", job.DrillPattern);
         Assert.True(job.JobFile);
+    }
+
+    [Fact]
+    public void An_edited_cam_job_is_saved_with_its_other_settings_kept()
+    {
+        var job = CamJob.Read("""
+            {"author":{"name":"someone"},"description":{"EN":"Two layers"},"type":"EAGLE CAM job","outputs":[
+              {"output_type":"gerber","filename_prefix":"Out","generate_job_file":true,"outputs":[
+                {"type":"gerber_layer","name":"Top Copper","filename_format":"%PREFIX/top.gbr","layers":[1,17,18],"polarity":"positive","advanced_options":{"mirror":true},"config":{"file_function":"Copper","layer":1,"layer_type":"top"}},
+                {"type":"gerber_layer","name":"Profile","filename_format":"%PREFIX/profile.gbr","layers":[20,46],"config":{"file_function":"Profile"}}]},
+              {"output_type":"drill","filename_prefix":"Out","outputs":[{"type":"autodrills","filename_format":"%DRILLPREFIX/drill_%FROM_%TO.xln"}]},
+              {"output_type":"assembly","filename_prefix":"Asm","outputs":[]}]}
+            """);
+        var layers = job.Layers.ToList();
+        layers.RemoveAt(1);
+        layers[0] = layers[0] with { Layers = [1, 17, 18, 21] };
+        layers.Add(new CamLayer("Silk", "Out/silk.gbr", [21, 25], "Legend", "top", 0));
+        var saved = (job with { Layers = layers }).ToJson();
+
+        var again = CamJob.Read(saved);
+        Assert.Equal(["Top Copper", "Silk"], again.Layers.Select(l => l.Name));
+        Assert.Equal([1, 17, 18, 21], again.Layers[0].Layers);
+        Assert.Equal("Out/silk.gbr", again.Layers[1].FileName);
+        Assert.Equal("Legend", again.Layers[1].Function);
+        Assert.Contains("%PREFIX/silk.gbr", saved);
+        Assert.Contains("\"mirror\": true", saved);          // a setting not edited here, kept
+        Assert.Contains("\"assembly\"", saved);              // another output, kept
+        Assert.Equal("Out/drill_%FROM_%TO.xln", again.DrillPattern);
+        Assert.DoesNotContain("profile.gbr", saved);
     }
 
     [Fact]

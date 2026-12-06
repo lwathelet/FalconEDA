@@ -68,6 +68,12 @@ public sealed partial class Board
     /// <summary>The board's design rules (Eagle's &lt;designrules&gt;), for pad sizes, polygons, DRC and CAM.</summary>
     public DesignRules Rules { get; } = new();
 
+    /// <summary>
+    /// DRC findings accepted as intended (Eagle's &lt;errors&gt;&lt;approved hash="code,layer,checksum"/&gt;):
+    /// those approved in Eagle, and those approved here.
+    /// </summary>
+    public List<string> ApprovedErrors { get; } = new();
+
     /// <summary>The copper polygons as poured (RATSNEST), each as areas with holes; empty until poured.</summary>
     public Dictionary<Polygon, IReadOnlyList<Polygon>> Poured { get; } = new();
 

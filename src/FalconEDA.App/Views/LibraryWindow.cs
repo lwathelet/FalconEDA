@@ -496,7 +496,7 @@ public sealed class LibraryWindow : Window
     {
         if (Selected(kind).LastOrDefault() is not { } item)
             return;
-        var text = await new TextDialog($"Description of {item.Name}", "Description (HTML allowed, as in Eagle):", _document.Description(kind, item.Name)).ShowDialog<string?>(this);
+        var text = await new TextDialog($"Description of {item.Name}", "Description (HTML allowed):", _document.Description(kind, item.Name)).ShowDialog<string?>(this);
         if (text is null)
             return;
         Try(() => _document.SetDescription(kind, item.Name, text), $"Description of {item.Name} changed");

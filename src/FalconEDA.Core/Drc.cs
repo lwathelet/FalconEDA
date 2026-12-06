@@ -5,6 +5,44 @@ namespace FalconEDA.Core;
 /// <summary>One design rule violation: what, where, and on which layer (0: not one layer).</summary>
 public sealed record DrcIssue(string Kind, string Text, Point At, int Layer)
 {
+    /// <summary>The copper concerned, to show hatched on the board: the track too thin, where copper comes too close, what overlaps.</summary>
+    public IReadOnlyList<IReadOnlyList<Point>> Outline { get; init; } = [];
+
+    /// <summary>Accepted as intended: approved here, or among the findings approved in Eagle.</summary>
+    public bool Approved { get; set; }
+
+    /// <summary>Approved in Eagle (matched by kind and layer, as Eagle's own checksums cannot be recomputed).</summary>
+    public bool ApprovedImported { get; set; }
+
+    /// <summary>Eagle's code for the kind of finding, as in its approved list (3 width, 5 clearance, 19 overlap).</summary>
+    public int Code => Kind switch
+    {
+        "Width" => 3,
+        "Clearance" => 5,
+        "Overlap" => 19,
+        "Drill" => 102,
+        "Dimension" => 103,
+        "Drill distance" => 104,
+        "Between pins" => 106,
+        _ => 105,
+    };
+
+    /// <summary>
+    /// How FalconEDA records its own approval, in Eagle's form "code,layer,checksum": the checksum is of the kind,
+    /// layer, place (to 0.01 mm) and text, so the same finding is recognised in the next check.
+    /// </summary>
+    public string Hash
+    {
+        get
+        {
+            var key = $"{Kind}|{Layer}|{Math.Round(At.X, 2):0.00}|{Math.Round(At.Y, 2):0.00}|{Text}";
+            var hash = 14695981039346656037UL;
+            foreach (var b in System.Text.Encoding.UTF8.GetBytes(key))
+                hash = (hash ^ b) * 1099511628211UL;
+            return $"{Code},{Layer},{hash:x16}";
+        }
+    }
+
     public override string ToString() => Text;
 }
 
@@ -15,7 +53,8 @@ public sealed record DrcIssue(string Kind, string Text, Point At, int Layer)
 /// </summary>
 public static class Drc
 {
-    // Measuring tolerance: arcs are cut into short straight pieces a couple of µm inside the true circle.
+    // Measuring tolerance, as Eagle's DRC has one: copper placed exactly at a distance is not an error, and arcs
+    // are cut into short straight pieces a couple of µm inside the true circle.
     private const double Tolerance = 0.003;
 
     public static List<DrcIssue> Check(Board board, int maxIssues = 1000)
@@ -29,8 +68,16 @@ public static class Drc
         var minWidth = rules.Mm("msWidth");
         foreach (var signal in board.Signals)
         {
-            foreach (var wire in signal.Wires.Where(w => w.Layer is >= 1 and <= 16 && w.Width > 0 && w.Width < minWidth - 1e-6))
-                issues.Add(new("Width", $"Track of {signal.Name} is {wire.Width:0.###} mm wide, less than {minWidth:0.###} mm.", Mid(wire), wire.Layer));
+            // The larger of the board's minimum and the signal's net class width, as Eagle checks.
+            var netClass = board.NetClasses.FirstOrDefault(c => c.Number == signal.Class);
+            var classWidth = netClass?.Width ?? 0;
+            var least = Math.Max(minWidth, classWidth);
+            var why = classWidth > minWidth ? $" (net class {netClass!.Name})" : "";
+            foreach (var wire in signal.Wires.Where(w => w.Layer is >= 1 and <= 16 && w.Width > 0 && w.Width < least - 1e-6))
+                issues.Add(new("Width", $"Track of {signal.Name} is {wire.Width:0.###} mm wide, less than {least:0.###} mm{why}.", Mid(wire), wire.Layer)
+                {
+                    Outline = Outline(CopperGeometry.Stroke(CopperGeometry.WirePoints(wire), wire.Width)),
+                });
         }
         var minDrill = rules.Mm("msDrill");
         foreach (var drill in Drills(board).Where(d => d.Diameter < minDrill - 1e-6))
@@ -39,14 +86,165 @@ public static class Drc
         Clearances(board, items, issues, maxIssues);
         Dimension(board, items, issues);
         DrillDistances(board, issues);
+        BetweenPins(board, items, issues);
 
         foreach (var airwire in Ratsnest.Build(board))
         {
             issues.Add(new("Airwire", $"{airwire.Signal} is not routed between ({airwire.From.X:0.###} {airwire.From.Y:0.###}) and ({airwire.To.X:0.###} {airwire.To.Y:0.###}).",
                 new Point((airwire.From.X + airwire.To.X) / 2, (airwire.From.Y + airwire.To.Y) / 2), 0));
         }
-        return issues.Take(maxIssues).ToList();
+        MarkApproved(board, issues);
+        return issues.Take(maxIssues).OrderBy(i => i.Approved).ToList();
     }
+
+    /// <summary>
+    /// Marks what is approved: findings approved here (by their checksum), and those approved in Eagle. Eagle's
+    /// checksums cannot be recomputed, so a kind of finding on a layer counts as approved in Eagle when there are
+    /// no more of them than Eagle approved there.
+    /// </summary>
+    public static void MarkApproved(Board board, IReadOnlyList<DrcIssue> issues)
+    {
+        var approved = board.ApprovedErrors.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var issue in issues)
+            issue.Approved = approved.Contains(issue.Hash);
+        var eagle = board.ApprovedErrors
+            .Select(h => h.Split(','))
+            .Where(p => p.Length == 3 && int.TryParse(p[0], out var code) && code < 100)
+            .GroupBy(p => (Code: int.Parse(p[0]), Layer: int.TryParse(p[1], out var l) ? l : 0))
+            .ToDictionary(g => g.Key, g => g.Count());
+        // As many as Eagle approved of that kind on that layer; where we count more, findings on pads first (a
+        // track counted apart from its pad is the likelier extra), and the rest stay errors.
+        foreach (var group in issues.Where(i => !i.Approved).GroupBy(i => (i.Code, i.Layer)))
+        {
+            if (!eagle.TryGetValue(group.Key, out var count))
+                continue;
+            foreach (var issue in group.OrderBy(i => i.Text.StartsWith("Track") || i.Text.StartsWith("Via") ? 1 : 0).Take(count))
+                issue.Approved = issue.ApprovedImported = true;
+        }
+    }
+
+    /// <summary>
+    /// Tracks of another signal that run between two neighbouring pins of an IC (a part with at least
+    /// <see cref="IcPins"/> SMD pins): through the channel between two pads lying side by side, less than
+    /// <see cref="PinGap"/> apart. Tracks of the pins' own signals are not reported.
+    /// </summary>
+    private static void BetweenPins(Board board, List<CopperItem> items, List<DrcIssue> issues)
+    {
+        foreach (var part in items.Where(i => i.Kind == CopperKind.Smd && i.Element is not null).GroupBy(i => i.Element!))
+        {
+            if (part.Count() < IcPins)
+                continue;
+            foreach (var layerPads in part.GroupBy(p => p.Layer))
+            {
+                // Pins in rows, not balls: round pads (a BGA, where routing between balls is the normal way out)
+                // are left out.
+                var pads = layerPads.Where(p => !Round(p)).ToList();
+                var allPads = CopperGeometry.Inflate(new PathsD(layerPads.SelectMany(p => p.Shape)), 0.01);
+                var found = new HashSet<string>();
+                var tracks = items.Where(t => t.Kind == CopperKind.Track && t.Layer == layerPads.Key && Gap(t.Bounds, Clipper.GetBounds(new PathsD(pads.SelectMany(p => p.Shape)))) < 1).ToList();
+                if (tracks.Count == 0)
+                    continue;
+                for (var i = 0; i < pads.Count; i++)
+                {
+                    for (var j = i + 1; j < pads.Count; j++)
+                    {
+                        if (Channel(pads[i], pads[j], allPads) is not { } channel)
+                            continue;
+                        foreach (var track in tracks.Where(t => Gap(t.Bounds, Clipper.GetBounds(channel)) < 0.01))
+                        {
+                            // Only another signal's track: one of the pins' own signal (joining them) is not reported.
+                            if (track.Signal is not null && (track.Signal == pads[i].Signal || track.Signal == pads[j].Signal))
+                                continue;
+                            if (track.Source is not Wire wire || !CentreLineIn(wire, channel) || !found.Add($"{track.Signal?.Name}|{i}|{j}"))
+                                continue;
+                            var names = $"{pads[i].What["SMD ".Length..]} and {pads[j].What[(pads[j].What.LastIndexOf('.') + 1)..]}";
+                            issues.Add(new("Between pins", $"Track of {track.Signal?.Name} runs between pins {names}.", Centre(channel), track.Layer)
+                            {
+                                Outline = Outline(CopperGeometry.Intersect(track.Shape, channel)),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public const int IcPins = 6;
+    public const double PinGap = 0.8;
+
+    // A pad as wide as high with fully rounded corners: a BGA ball.
+    private static bool Round(CopperItem pad)
+    {
+        var b = pad.Bounds;
+        return Math.Abs(b.Width - b.Height) < 0.02 && Clipper.Area(pad.Shape) > 0.9 * Math.PI * b.Width * b.Width / 4;
+    }
+
+    // The space between two neighbouring pins of a row: alike in size, side by side; their joint outline less every
+    // pad of the part (so a pin in between makes them no neighbours), kept a little off the pads.
+    private static PathsD? Channel(CopperItem a, CopperItem b, PathsD allPads)
+    {
+        var (ra, rb) = (a.Bounds, b.Bounds);
+        if (Gap(ra, rb) > PinGap || Gap(ra, rb) <= 0)
+            return null;
+        static bool Alike(double x, double y) => Math.Abs(x - y) <= 0.1 * Math.Max(x, y) + 0.01;
+        if (!Alike(ra.Width, rb.Width) || !Alike(ra.Height, rb.Height))
+            return null;
+        // Side by side: they overlap at least half the smaller pad across the gap.
+        var overlapX = Math.Min(ra.right, rb.right) - Math.Max(ra.left, rb.left);
+        var overlapY = Math.Min(ra.bottom, rb.bottom) - Math.Max(ra.top, rb.top);
+        var sideBySide = overlapY >= 0.5 * Math.Min(ra.Height, rb.Height) && overlapX < 0
+            || overlapX >= 0.5 * Math.Min(ra.Width, rb.Width) && overlapY < 0;
+        if (!sideBySide)
+            return null;
+        var points = a.Shape.Concat(b.Shape).SelectMany(p => p).Select(CopperGeometry.P).ToList();
+        var hull = CopperGeometry.Path(ConvexHull(points));
+        var channel = CopperGeometry.Difference(new PathsD { hull }, allPads);
+        // Another pin in between leaves the channel in pieces, or none: then these two are not neighbours.
+        var pieces = CopperGeometry.Areas(channel, 0);
+        return pieces.Count == 1 && pieces[0].Holes.Count == 0 && Clipper.Area(channel) > 1e-6 ? channel : null;
+    }
+
+    // Whether a track's centre line passes through the channel (tested in short steps along it).
+    private static bool CentreLineIn(Wire wire, PathsD channel)
+    {
+        var points = CopperGeometry.WirePoints(wire);
+        for (var k = 1; k < points.Count; k++)
+        {
+            var (from, to) = (points[k - 1], points[k]);
+            var steps = Math.Max(1, (int)(from.DistanceTo(to) / 0.02));
+            for (var s = 0; s <= steps; s++)
+            {
+                var p = new Point(from.X + (to.X - from.X) * s / steps, from.Y + (to.Y - from.Y) * s / steps);
+                if (channel.Any(c => Clipper.PointInPolygon(CopperGeometry.P(p), c) == PointInPolygonResult.IsInside))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<Point> ConvexHull(List<Point> points)
+    {
+        var sorted = points.Distinct().OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
+        if (sorted.Count < 3)
+            return sorted;
+        static double Cross(Point o, Point a, Point b) => (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+        var hull = new List<Point>();
+        foreach (var pass in new[] { sorted, Enumerable.Reverse(sorted).ToList() })
+        {
+            var start = hull.Count;
+            foreach (var p in pass)
+            {
+                while (hull.Count >= start + 2 && Cross(hull[^2], hull[^1], p) <= 0)
+                    hull.RemoveAt(hull.Count - 1);
+                hull.Add(p);
+            }
+            hull.RemoveAt(hull.Count - 1);
+        }
+        return hull;
+    }
+
+    private static IReadOnlyList<IReadOnlyList<Point>> Outline(PathsD paths) =>
+        paths.Where(p => p.Count >= 3).Select(p => (IReadOnlyList<Point>)p.Select(CopperGeometry.P).ToList()).ToList();
 
     private static Point Mid(Wire w) => new((w.From.X + w.To.X) / 2, (w.From.Y + w.To.Y) / 2);
 
@@ -127,6 +325,7 @@ public static class Drc
                 }
             }
             var seen = new HashSet<(int, int)>();
+            var reported = new Dictionary<string, int>();
             foreach (var bucket in grid.Values)
             {
                 for (var m = 0; m < bucket.Count; m++)
@@ -137,12 +336,14 @@ public static class Drc
                         if (!seen.Add((i, j)))
                             continue;
                         var (a, b) = (list[i], list[j]);
-                        if (a.Signal == b.Signal && a.Signal is not null || a.Signal is null && b.Signal is null)
+                        // Copper drawn in a package belongs to no signal for the DRC, as in Eagle: any pad, track or
+                        // via it touches is an overlap (a printed coil on its pads, an antenna on its feed), even
+                        // its own part's. Two pieces of drawn copper are not measured against each other.
+                        var drawnA = a.Kind == CopperKind.Drawing;
+                        var drawnB = b.Kind == CopperKind.Drawing;
+                        if (drawnA && drawnB)
                             continue;
-                        // A part's own copper and pads, and copper joining signals on purpose (a printed coil).
-                        if (a.Element is not null && a.Element == b.Element && (a.Kind == CopperKind.Drawing || b.Kind == CopperKind.Drawing))
-                            continue;
-                        if (b.Signal is not null && a.Ties.Contains(b.Signal) || a.Signal is not null && b.Ties.Contains(a.Signal))
+                        if (!drawnA && !drawnB && (a.Signal == b.Signal && a.Signal is not null || a.Signal is null && b.Signal is null))
                             continue;
                         var d = Required(rules, a.Kind, b.Kind);
                         if (Gap(a.Bounds, b.Bounds) >= d)
@@ -157,8 +358,28 @@ public static class Drc
                             continue;
                         var at = Centre(overlap);
                         var touching = Clipper.Area(CopperGeometry.Intersect(a.Shape, b.Shape)) > 1e-7;
-                        issues.Add(new(touching ? "Overlap" : "Clearance",
-                            touching ? $"{Cap(a.What)} overlaps {b.What}." : $"{Cap(a.What)} is closer than {d:0.###} mm to {b.What}.", at, a.Layer));
+                        // Package copper is drawn in many pieces: one finding per joined piece and what it meets.
+                        // Against drawn copper, a signal's tracks and vias count once, each pad once.
+                        var drawn = drawnA || drawnB;
+                        string Key(CopperItem x) => x.Piece != 0 ? $"piece {x.Piece}"
+                            : drawn && x.Kind is CopperKind.Track or CopperKind.Via or CopperKind.Pour && x.Signal is not null ? $"signal {x.Signal.Name}"
+                            : $"{x.What}@{x.At.X:0.###},{x.At.Y:0.###}";
+                        // One finding per pair; an overlap says more than a clearance and takes its place.
+                        var pairKey = string.Join("|", new[] { Key(a), Key(b) }.Order()) + $"|{a.Layer}";
+                        var shape = touching ? CopperGeometry.Intersect(a.Shape, b.Shape) : overlap;
+                        var finding = new DrcIssue(touching ? "Overlap" : "Clearance",
+                            touching ? $"{Cap(a.What)} overlaps {b.What}." : $"{Cap(a.What)} is closer than {d:0.###} mm to {b.What}.", touching ? Centre(shape) : at, a.Layer)
+                        {
+                            Outline = Outline(shape),
+                        };
+                        if (reported.TryGetValue(pairKey, out var earlier))
+                        {
+                            if (touching && issues[earlier].Kind == "Clearance")
+                                issues[earlier] = finding;
+                            continue;
+                        }
+                        reported[pairKey] = issues.Count;
+                        issues.Add(finding);
                         if (issues.Count >= maxIssues)
                             return;
                     }
@@ -174,22 +395,22 @@ public static class Drc
         if (outline is null)
             return;
         var distance = board.Rules.Mm("mdCopperDimension");
-        var inside = CopperGeometry.Inflate(outline, -(distance - 0.0005));
+        var inside = CopperGeometry.Inflate(outline, -(distance - Tolerance));
         var holes = items.Where(i => i.Kind == CopperKind.Hole).ToList();
         var reported = new HashSet<string>();
         foreach (var item in items.Where(i => i.Kind is not (CopperKind.Hole or CopperKind.Pour)))
         {
             var outside = CopperGeometry.Difference(item.Shape, inside);
             if (Clipper.Area(outside) > 1e-7 && reported.Add($"{item.What}/{item.Layer}/{item.At}"))
-                issues.Add(new("Dimension", $"{Cap(item.What)} is closer than {distance:0.###} mm to the board's edge.", Centre(outside), item.Layer));
+                issues.Add(new("Dimension", $"{Cap(item.What)} is closer than {distance:0.###} mm to the board's edge.", Centre(outside), item.Layer) { Outline = Outline(item.Shape) });
         }
         foreach (var hole in holes)
         {
             foreach (var item in items.Where(i => i.Kind is not (CopperKind.Hole or CopperKind.Pour) && Gap(i.Bounds, hole.Bounds) < distance))
             {
-                var overlap = CopperGeometry.Intersect(CopperGeometry.Inflate(hole.Shape, distance - 0.0005), item.Shape);
+                var overlap = CopperGeometry.Intersect(CopperGeometry.Inflate(hole.Shape, distance - Tolerance), item.Shape);
                 if (Clipper.Area(overlap) > 1e-7 && reported.Add($"{item.What}/{item.Layer}/{hole.At}"))
-                    issues.Add(new("Dimension", $"{Cap(item.What)} is closer than {distance:0.###} mm to {hole.What}.", Centre(overlap), item.Layer));
+                    issues.Add(new("Dimension", $"{Cap(item.What)} is closer than {distance:0.###} mm to {hole.What}.", Centre(overlap), item.Layer) { Outline = Outline(item.Shape) });
             }
         }
     }

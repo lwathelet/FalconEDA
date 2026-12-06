@@ -49,6 +49,10 @@ public static class SymbolWriter
             new XAttribute("extent", $"{via.From}-{via.To}"), new XAttribute("drill", N(via.Drill)),
             via.Diameter > 0 ? new XAttribute("diameter", N(via.Diameter)) : null);
 
+    /// <summary>Writes a board's drawing (lines, circles, rectangles, polygons, texts) and holes back into its &lt;plain&gt;.</summary>
+    public static void WritePlain(XElement plain, Graphics graphics, IEnumerable<Hole> holes) =>
+        WriteElement(plain, graphics, holes);
+
     private static void WriteElement(XElement symbol, Graphics graphics, IEnumerable<object> contents)
     {
         var objects = graphics.Wires.Cast<object>()

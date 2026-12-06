@@ -35,6 +35,41 @@ public sealed class BoardWindow : Window
         new("M3,3 H17 L21,7 V21 H3 Z", "#3B6FB6", "#1F4E8C", 1.3), new("M7,3 H15 V9 H7 Z", "#E7F0FB"),
         new("M12,4.5 V7.5", null, "#1F4E8C"), new("M6,13 H18 V21 H6 Z", "White"), new("M8,16 H16 M8,18.5 H14", null, "#ADB5BD", 1),
     ];
+    private static readonly Part[] InfoIcon =
+    [
+        new("M2,12 A10,10 0 1 0 22,12 A10,10 0 1 0 2,12 Z", "#E7F0FB", "#2B6CB0", 1.6), new("M12,10 V18", null, "#2B6CB0", 2.4),
+        new("M10.6,6.5 A1.4,1.4 0 1 0 13.4,6.5 A1.4,1.4 0 1 0 10.6,6.5 Z", "#2B6CB0"),
+    ];
+    private static readonly Part[] SplitIcon =
+    [
+        new("M2,19 L12,9 L22,19", null, "#C92A2A", 2.6), new("M9.5,9 A2.5,2.5 0 1 0 14.5,9 A2.5,2.5 0 1 0 9.5,9 Z", "White", "#343A40", 1.4),
+    ];
+    private static readonly Part[] NameIcon =
+    [
+        new("M2,5 H22 V19 H2 Z", "#F1F3F5", "#495057", 1.3), new("M6,16 V8 L12,16 V8", null, "#2B6CB0", 1.8), new("M15,16 H19", null, "#2B6CB0", 1.8),
+    ];
+    private static readonly Part[] ValueIcon =
+    [
+        new("M2,5 H22 V19 H2 Z", "#F1F3F5", "#495057", 1.3), new("M5,8 L8,16 L11,8", null, "#C92A2A", 1.8), new("M14,8 V16 H19", null, "#C92A2A", 1.8),
+    ];
+    private static readonly Part[] SmashIcon =
+    [
+        new("M3,9 H13 V21 H3 Z", "#FFE3E3", "#C92A2A", 1.4), new("M15,3 L21,3 M18,3 V9", null, "#2B6CB0", 1.8),
+        new("M14,14 L20,8", null, "#868E96", 1.4, "2,1.5"),
+    ];
+    private static readonly Part[] WireIcon = [new("M3,20 L10,13 H21", null, "#868E96", 2.4)];
+    private static readonly Part[] CircleIcon = [new("M3,12 A9,9 0 1 0 21,12 A9,9 0 1 0 3,12 Z", null, "#868E96", 2)];
+    private static readonly Part[] RectIcon = [new("M4,6 H20 V18 H4 Z", "#CED4DA", "#868E96", 1.6)];
+    private static readonly Part[] PolygonIcon = [new("M3,18 L6,5 L16,3 L21,12 L13,21 Z", "#E599F7", "#9C36B5", 1.6, "3,1.5")];
+    private static readonly Part[] TextIcon = [new("M5,20 L12,4 L19,20 M8,14 H16", null, "#495057", 2.2)];
+    private static readonly Part[] HoleIcon =
+    [
+        new("M3,12 A9,9 0 1 0 21,12 A9,9 0 1 0 3,12 Z", "#868E96"), new("M8,12 A4,4 0 1 0 16,12 A4,4 0 1 0 8,12 Z", "#212529"),
+    ];
+    private static readonly Part[] GroupIcon =
+    [
+        new("M4,4 H20 V20 H4 Z", "#E7F0FB", "#2B6CB0", 1.6, "2,1.5"), new("M13,13 L20,20 M13,13 V18 M13,13 H18", null, "#343A40", 1.8),
+    ];
     private static readonly Part[] PourIcon =
     [
         new("M3,4 H21 V20 H3 Z", "#E599F7", "#9C36B5", 1.4), new("M9,9 A3,3 0 1 0 15,9 A3,3 0 1 0 9,9 Z", "Black"),
@@ -139,6 +174,14 @@ public sealed class BoardWindow : Window
     private readonly Dictionary<string, Button> _toolButtons = new();
     private readonly List<Layer> _layers;
     private readonly List<int> _copper;
+    private readonly List<int> _layerNumbers;
+    private readonly TextBox _command = new() { FontFamily = new FontFamily("Consolas"), PlaceholderText = "Type a command, e.g. MOVE R1 (10 20), RIPUP GND, CHANGE WIDTH 0.3, GRID 25 mil" };
+    private readonly List<string> _history = new();
+    private int _historyAt;
+    private readonly TextBox _size = new() { Width = 60, VerticalAlignment = VerticalAlignment.Center, Text = "1.27" };
+
+    /// <summary>A part renamed or given another value on the board (old name, new name, value), for the schematic to follow.</summary>
+    public event Action<string, string, string>? PartEdited;
     private IReadOnlyList<Airwire> _airwires = [];
     private bool _closeConfirmed;
 
@@ -222,15 +265,28 @@ public sealed class BoardWindow : Window
         // The tools: (key, icon, tip, menu text, start); key "" is no tool (a click tells what is there).
         var tools = new (string Key, Part[] Icon, string Tip, string Menu, Action Start)[]
         {
-            ("", ShowIcon, "Show: click a part, track or via to see what it is", "_Show", () => _editor.Use(null)),
-            ("Move", MoveIcon, "Move a part (MOVE): click to carry it, right-click turns it, click to put it down", "_Move", _editor.StartMove),
+            ("Show", ShowIcon, "Show a signal or part: all of its copper, highlighted (SHOW)", "_Show", _editor.StartShow),
+            ("Info", InfoIcon, "See and change an object's properties (INFO)", "_Info", _editor.StartInfo),
+            ("Move", MoveIcon, "Move a part, track, via, text or drawing (MOVE); right-click turns a part", "_Move", _editor.StartMove),
             ("Rotate", RotateIcon, "Rotate a part a quarter (ROTATE)", "R_otate", _editor.StartRotate),
             ("Mirror", MirrorIcon, "Put a part on the other side of the board (MIRROR)", "M_irror", _editor.StartMirror),
-            ("Delete", DeleteIcon, "Delete a track or a via (DELETE)", "_Delete", _editor.StartDelete),
+            ("Delete", DeleteIcon, "Delete a track, via, polygon, text, hole or drawing (DELETE)", "_Delete", _editor.StartDelete),
+            ("Split", SplitIcon, "Put a corner in a track (SPLIT)", "S_plit", _editor.StartSplit),
             ("Ripup", RipupIcon, "Take a track's run back to an airwire (RIPUP)", "Rip_up", _editor.StartRipup),
             ("Route", RouteIcon, "Route from a pad or track end (ROUTE); right-click places a via and changes side", "_Route", _editor.StartRoute),
             ("Via", ViaIcon, "Place a via on a track (VIA)", "_Via", _editor.StartVia),
+            ("Name", NameIcon, "Rename a part (NAME); the schematic follows", "_Name", _editor.StartName),
+            ("Value", ValueIcon, "Change a part's value (VALUE); the schematic follows", "_Value", _editor.StartValue),
+            ("Smash", SmashIcon, "Make a part's name and value texts of their own, to move them (SMASH)", "S_mash", _editor.StartSmash),
+            ("Wire", WireIcon, "Draw lines on the chosen layer: outline, silkscreen... (WIRE)", "_Wire", _editor.StartWire),
+            ("Polygon", PolygonIcon, "Draw a polygon; on copper it is poured for a signal (POLYGON)", "_Polygon", _editor.StartPolygon),
+            ("Rect", RectIcon, "Draw a filled rectangle (RECT)", "Rec_tangle", _editor.StartRect),
+            ("Circle", CircleIcon, "Draw a circle (CIRCLE)", "_Circle", _editor.StartCircle),
+            ("Text", TextIcon, "Write a text on the chosen layer (TEXT)", "Te_xt", () => { _editor.TextSize = Parse(_size.Text, _editor.TextSize); _editor.StartText(); }),
+            ("Hole", HoleIcon, "Place a hole, not plated, of the Drill box's size (HOLE)", "_Hole", _editor.StartHole),
+            ("Group", GroupIcon, "Select what lies between two corners (GROUP); MOVE in it carries it all, DELETE removes its tracks and drawing", "_Group", _editor.StartGroup),
         };
+        MenuItem ToolItem(string key) => tools.First(t => t.Key == key) is var t ? Item(t.Menu, t.Start) : null!;
 
         // Menu bar.
         MenuItem Item(string header, Action action, string? gesture = null, List<Control>? into = null)
@@ -259,9 +315,24 @@ public sealed class BoardWindow : Window
             Item("_Undo", _editor.Undo, "Ctrl+Z", _undo),
             Item("_Redo", _editor.Redo, "Ctrl+Y", _redo),
             new Separator(),
-            Item(tools[1].Menu, tools[1].Start), Item(tools[2].Menu, tools[2].Start), Item(tools[3].Menu, tools[3].Start),
-            Item(tools[4].Menu, tools[4].Start), Item(tools[5].Menu, tools[5].Start)));
-        menu.Items.Add(Top("_Draw", Item(tools[6].Menu, tools[6].Start), Item(tools[7].Menu, tools[7].Start)));
+            ToolItem("Move"), ToolItem("Rotate"), ToolItem("Mirror"), ToolItem("Delete"), ToolItem("Split"),
+            new Separator(),
+            ToolItem("Group"), Item("Delete the group's tracks and drawing", _editor.DeleteGroup, "Delete"),
+            new Separator(),
+            ToolItem("Name"), ToolItem("Value"), ToolItem("Smash"), ToolItem("Info"),
+            new Separator(),
+            Top("C_hange",
+                Item("_Width of tracks (Width box)", _editor.StartChangeWidth),
+                Item("_Layer of tracks (Layer box)", _editor.StartChangeLayer),
+                Item("_Drill of vias (Drill box)", _editor.StartChangeDrill)),
+            Top("Rip_up",
+                Item("A track's _run", _editor.StartRipup),
+                Item("A whole _signal", _editor.StartRipupSignal),
+                Item("_All tracks and vias...", async () => await RipupAllAsync()))));
+        menu.Items.Add(Top("_Draw",
+            ToolItem("Route"), ToolItem("Via"),
+            new Separator(),
+            ToolItem("Wire"), ToolItem("Polygon"), ToolItem("Rect"), ToolItem("Circle"), ToolItem("Text"), ToolItem("Hole")));
         menu.Items.Add(Top("_Tools",
             Item("_Pour polygons (RATSNEST)", Pour),
             Item("_Remove the pour", Unpour),
@@ -278,7 +349,7 @@ public sealed class BoardWindow : Window
             Item("_All layers", ShowAll),
             Item("_Layers...", async () => await LayersAsync()),
             new Separator(),
-            Item(tools[0].Menu, tools[0].Start)));
+            ToolItem("Show")));
 
         Button Icon(Part[] icon, string tip, Action action)
         {
@@ -358,7 +429,7 @@ public sealed class BoardWindow : Window
         [
             Label("Layer:"), _layer,
             Icon(LayersIcon, "Visible layers (DISPLAY)", async () => await LayersAsync()),
-            Label("Width:"), _width, Label("Drill:"), _drill, Label("Bend:"), _bend,
+            Label("Width:"), _width, Label("Drill:"), _drill, Label("Bend:"), _bend, Label("Text size:"), _size,
         ]);
 
         // Tool palette: two columns down the left, as in the schematic.
@@ -370,12 +441,14 @@ public sealed class BoardWindow : Window
             palette.Children.Add(button);
         }
 
-        _layer.ItemsSource = _copper.Select(n => $"{n} {document.Board.Layers.FirstOrDefault(l => l.Number == n)?.Name}").ToList();
-        _layer.SelectedIndex = Math.Max(0, _copper.IndexOf(_editor.Layer));
+        // Every layer of the board, for drawing; ROUTE takes the copper ones.
+        _layerNumbers = _copper.Concat(document.Board.Layers.Where(l => l.Number is >= 17 and <= 52 or >= 100).Select(l => l.Number)).Distinct().ToList();
+        _layer.ItemsSource = _layerNumbers.Select(n => $"{n} {document.Board.Layers.FirstOrDefault(l => l.Number == n)?.Name}").ToList();
+        _layer.SelectedIndex = Math.Max(0, _layerNumbers.IndexOf(_editor.Layer));
         _layer.SelectionChanged += (_, _) =>
         {
             if (_layer.SelectedIndex >= 0)
-                _editor.Layer = _copper[_layer.SelectedIndex];
+                _editor.Layer = _layerNumbers[_layer.SelectedIndex];
         };
         _width.Text = Mm(_editor.Width);
         _drill.Text = Mm(_editor.Drill);
@@ -391,7 +464,43 @@ public sealed class BoardWindow : Window
 
         var left = new Border { BorderBrush = new SolidColorBrush(Color.Parse("#D0D0D0")), BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(3, 2), Child = palette };
         var root = new DockPanel();
-        foreach (var (control, dock) in new (Control, Dock)[] { (menu, Dock.Top), (main, Dock.Top), (parameters, Dock.Top), (bottom, Dock.Bottom), (left, Dock.Left) })
+        // The command line, as in the schematic: commands with names and coordinates, or a command alone for its tool.
+        _command.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                RunCommand(_command.Text ?? "");
+                e.Handled = true;
+            }
+            else if (e.Key is Key.Up or Key.Down && _history.Count > 0)
+            {
+                _historyAt = Math.Clamp(_historyAt + (e.Key == Key.Up ? -1 : 1), 0, _history.Count);
+                _command.Text = _historyAt < _history.Count ? _history[_historyAt] : "";
+                _command.CaretIndex = _command.Text.Length;
+                e.Handled = true;
+            }
+        };
+        _editor.WindowCommand += command =>
+        {
+            switch (command)
+            {
+                case "RATSNEST": Pour(); break;
+                case "DRC": Drc(); break;
+                case "CAM": _ = CamAsync(); break;
+                case "WRITE": Save(); break;
+                case "FIT": _canvas.FitAll(); break;
+                case "ZOOMIN": _canvas.ZoomBy(2); break;
+                case "ZOOMOUT": _canvas.ZoomBy(0.5); break;
+            }
+        };
+        var commandRow = new DockPanel { Margin = new Thickness(4, 0, 4, 2) };
+        var coordinates = new TextBlock { MinWidth = 170, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0) };
+        _canvas.PreviewCursorMoved += p => coordinates.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, "({0:0.###} {1:0.###}) mm", p.X, p.Y);
+        DockPanel.SetDock(coordinates, Dock.Left);
+        commandRow.Children.Add(coordinates);
+        commandRow.Children.Add(_command);
+
+        foreach (var (control, dock) in new (Control, Dock)[] { (menu, Dock.Top), (main, Dock.Top), (parameters, Dock.Top), (commandRow, Dock.Top), (bottom, Dock.Bottom), (left, Dock.Left) })
         {
             DockPanel.SetDock(control, dock);
             root.Children.Add(control);
@@ -408,6 +517,32 @@ public sealed class BoardWindow : Window
         };
         _editor.Changed += () => Draw(fit: false);
         _editor.Message += text => _message.Text = text;
+        _editor.TextRequested += async (title, prompt, text, answer) =>
+        {
+            var result = await new InputDialog(title, prompt, text).ShowDialog<InputResult?>(this);
+            if (result is not null)
+                answer(result.Text);
+        };
+        _editor.ChoiceRequested += async (title, prompt, choices, answer) =>
+        {
+            var choice = await new ChooseDialog(title, prompt, choices).ShowDialog<string?>(this);
+            if (choice is not null)
+                answer(choice);
+        };
+        _editor.HighlightRequested += (outlines, layer) =>
+        {
+            _canvas.PreviewHighlight = outlines;
+            _canvas.PreviewHighlightLayer = layer;
+            _canvas.PreviewHighlightFramed = false;
+            _canvas.InvalidateVisual();
+        };
+        _editor.InfoRequested += async info =>
+        {
+            var changes = await new InfoWindow(info).ShowDialog<List<(InfoField, string)>?>(this);
+            if (changes is not null)
+                _editor.ApplyInfo(changes);
+        };
+        _editor.PartEdited += (old, name, value) => PartEdited?.Invoke(old, name, value);
         KeyDown += OnKeyDown;
         Closing += OnClosing;
         Opened += (_, _) => Draw(fit: true);
@@ -429,7 +564,13 @@ public sealed class BoardWindow : Window
                 _canvas.FitAll();
                 break;
             case (Key.Escape, _):
-                _editor.Tool?.Cancel();
+                if (_editor.Tool is not null)
+                    _editor.Tool.Cancel();
+                else
+                    _editor.SetGroup(null);
+                break;
+            case (Key.Delete, _) when _editor.Group is not null:
+                _editor.DeleteGroup();
                 break;
             case (Key.Z, KeyModifiers.Control):
                 _editor.Undo();
@@ -462,15 +603,26 @@ public sealed class BoardWindow : Window
         {
             BoardMoveTool => "Move",
             RouteTool => "Route",
+            BoardSplitTool => "Split",
+            DrawLineTool => "Wire",
+            CircleTool => "Circle",
+            RectTool => "Rect",
+            BoardPolygonTool => "Polygon",
+            PlaceTextTool => "Text",
             BoardClickTool click => click.Prompt.Split(':')[0] switch
             {
-                "ROTATE" => "Rotate", "MIRROR" => "Mirror", "VIA" => "Via", "DELETE" => "Delete", "RIPUP" => "Ripup", _ => "",
+                "ROTATE" => "Rotate", "MIRROR" => "Mirror", "VIA" => "Via", "DELETE" => "Delete", "RIPUP" => "Ripup", "SHOW" => "Show",
+                "INFO" => "Info", "NAME" => "Name", "VALUE" => "Value", "SMASH" => "Smash", "HOLE" => "Hole", _ => "",
             },
             _ => "",
         };
+        if (active != "Show")
+        {
+            _canvas.PreviewHighlight = _drc is null ? null : _canvas.PreviewHighlight;
+        }
         foreach (var (name, button) in _toolButtons)
             button.Classes.Set("on", name == active);
-        if (_copper.IndexOf(_editor.Layer) is var index and >= 0 && _layer.SelectedIndex != index)
+        if (_layerNumbers.IndexOf(_editor.Layer) is var index and >= 0 && _layer.SelectedIndex != index)
             _layer.SelectedIndex = index;
         foreach (var control in _undo)
             control.IsEnabled = _editor.CanUndo;
@@ -486,6 +638,33 @@ public sealed class BoardWindow : Window
     private void UpdateTitle() => Title = $"FalconEDA board - {_document.Board.Name}{(_document.IsModified ? " *" : "")}";
 
     private DrcWindow? _drc;
+
+    private void RunCommand(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+        _history.Add(text);
+        _historyAt = _history.Count;
+        try
+        {
+            var said = _editor.Execute(text);
+            if (said.Length > 0)
+                _message.Text = said;
+            _command.Text = "";
+        }
+        catch (CommandException ex)
+        {
+            _message.Text = "Error: " + ex.Message;
+        }
+        Draw(fit: false);
+    }
+
+    private async Task RipupAllAsync()
+    {
+        var count = _document.Board.Signals.Sum(s => s.Wires.Count(w => w.Layer is >= 1 and <= 16) + s.Vias.Count);
+        if (count == 0 || await new ConfirmDialog("Ripup", $"Take up all {count} tracks and vias of the board? (Undo brings them back.)", "Ripup all").ShowDialog<bool>(this))
+            _editor.RipupAll();
+    }
 
     // RATSNEST: the polygons poured as they are now; the airwires follow.
     private void Pour()
@@ -511,20 +690,58 @@ public sealed class BoardWindow : Window
         {
             _drc = new DrcWindow(issue =>
             {
+                // The copper concerned, hatched in a white frame, as in Eagle; a marker where there is no shape.
                 _canvas.PreviewMarker = issue.At;
-                _canvas.ShowPoint(issue.At);
-            }, Drc);
+                _canvas.PreviewHighlight = issue.Outline;
+                _canvas.PreviewHighlightFramed = true;
+                _canvas.PreviewHighlightLayer = issue.Layer;
+                if (issue.Outline.Count > 0)
+                {
+                    var all = issue.Outline.SelectMany(o => o).ToList();
+                    _canvas.ShowArea(new FalconEDA.Core.Point(all.Min(p => p.X), all.Min(p => p.Y)), new FalconEDA.Core.Point(all.Max(p => p.X), all.Max(p => p.Y)));
+                }
+                else
+                    _canvas.ShowPoint(issue.At);
+            }, Drc, Approve);
             _drc.Closed += (_, _) =>
             {
                 _drc = null;
                 _canvas.PreviewMarker = null;
+                _canvas.PreviewHighlight = null;
                 _canvas.InvalidateVisual();
             };
             _drc.Show(this);
         }
         _drc.Show(issues);
         _drc.Activate();
-        _message.Text = issues.Count == 0 ? "DRC: no errors." : $"DRC: {issues.Count} finding(s).";
+        _lastDrc = issues;
+        var errors = issues.Count(i => !i.Approved);
+        _message.Text = (errors == 0 ? "DRC: no errors." : $"DRC: {errors} error(s).") + (issues.Count > errors ? $" {issues.Count - errors} approved." : "");
+    }
+
+    private IReadOnlyList<DrcIssue> _lastDrc = [];
+
+    // Approve (or take back) a DRC finding: kept in the board's approved list, saved with it.
+    private void Approve(DrcIssue issue, bool approve)
+    {
+        var board = _document.Board;
+        if (approve)
+        {
+            if (!board.ApprovedErrors.Contains(issue.Hash))
+                board.ApprovedErrors.Add(issue.Hash);
+        }
+        else if (!board.ApprovedErrors.Remove(issue.Hash) && issue.ApprovedImported)
+        {
+            // Approved in the imported file, known there by kind and layer only: one approval of that kind less.
+            var one = board.ApprovedErrors.FirstOrDefault(h => h.StartsWith($"{issue.Code},{issue.Layer},", StringComparison.Ordinal));
+            if (one is not null)
+                board.ApprovedErrors.Remove(one);
+        }
+        FalconEDA.Core.Drc.MarkApproved(board, _lastDrc);
+        _lastDrc = _lastDrc.OrderBy(i => i.Approved).ToList();
+        _editor.IsModified = true;
+        _drc?.Show(_lastDrc);
+        Draw(fit: false);
     }
 
     private async Task CamAsync() => await new CamDialog(_document.Board, _document.Path).ShowDialog(this);

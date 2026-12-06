@@ -393,7 +393,7 @@ public sealed class DeviceEditorWindow : Window
 
     private async Task DescribeAsync()
     {
-        var text = await new TextDialog($"Description of {_name}", "Description (HTML allowed, as in Eagle):", _document.Description(LibraryKind.DeviceSet, _name)).ShowDialog<string?>(this);
+        var text = await new TextDialog($"Description of {_name}", "Description (HTML allowed):", _document.Description(LibraryKind.DeviceSet, _name)).ShowDialog<string?>(this);
         if (text is not null)
             Change(() => _document.SetDescription(LibraryKind.DeviceSet, _name, text), "Description changed");
     }

@@ -18,6 +18,8 @@ public static class EagleBoardWriter
         WriteLibraries(Child(xml, "libraries", before: "attributes", "variantdefs", "classes", "designrules", "autorouter", "elements", "signals"), board);
         WriteElements(Child(xml, "elements", before: "signals"), board);
         WriteSignals(Child(xml, "signals", before: null), board);
+        WriteErrors(xml, board);
+        SymbolWriter.WritePlain(Child(xml, "plain", before: "libraries", "attributes", "elements", "signals"), board.Plain, board.Holes);
     }
 
     // A child of <board>, made in Eagle's order when the file has none.
@@ -96,10 +98,33 @@ public static class EagleBoardWriter
             SetNumber(e, "x", element.Position.X);
             SetNumber(e, "y", element.Position.Y);
             SetRotation(e, element.Rotation);
+            if (((string?)e.Attribute("smashed") == "yes") != element.Smashed)
+                e.SetAttributeValue("smashed", element.Smashed ? "yes" : null);
+            // Placed name and value texts no longer there (unsmashed) go; new ones (smashed here) are added.
+            foreach (var child in e.Elements("attribute").Where(c => c.Attribute("x") is not null && (string?)c.Attribute("name") is "NAME" or "VALUE"
+                && !element.Attributes.Any(a => a.Name == (string?)c.Attribute("name") && a.Position is not null)).ToList())
+                child.Remove();
+            // A text may be shown twice (NAME on two layers): same-named ones are matched in order.
+            var children = e.Elements("attribute").GroupBy(c => (string?)c.Attribute("name") ?? "").ToDictionary(g => g.Key, g => new Queue<XElement>(g));
             foreach (var attribute in element.Attributes)
             {
-                if (e.Elements("attribute").FirstOrDefault(a => (string?)a.Attribute("name") == attribute.Name) is not { } child)
+                var child = children.TryGetValue(attribute.Name, out var queue) && queue.Count > 0 ? queue.Dequeue() : null;
+                if (child is null && attribute.Position is { } at)
+                {
+                    child = new XElement("attribute", new XAttribute("name", attribute.Name), new XAttribute("x", Number(at.X)), new XAttribute("y", Number(at.Y)),
+                        new XAttribute("size", Number(attribute.Size)), new XAttribute("layer", attribute.Layer.ToString(CultureInfo.InvariantCulture)));
+                    if (attribute.Font != "proportional")
+                        child.Add(new XAttribute("font", attribute.Font));
+                    if (attribute.Ratio != 8)
+                        child.Add(new XAttribute("ratio", attribute.Ratio));
+                    if (attribute.Rotation != default)
+                        child.Add(new XAttribute("rot", attribute.Rotation.ToString()));
+                    e.Add(child);
                     continue;
+                }
+                if (child is null)
+                    continue;
+                SetNumber(child, "size", attribute.Size);
                 if (attribute.Position is { } p && child.Attribute("x") is not null)
                 {
                     SetNumber(child, "x", p.X);
@@ -150,6 +175,28 @@ public static class EagleBoardWriter
             }
             SymbolWriter.WriteSignal(s, signal.Wires, signal.Vias, signal.Polygons);
         }
+    }
+
+    // The approved DRC findings, rewritten only when they changed.
+    private static void WriteErrors(XElement board, Board model)
+    {
+        var errors = board.Element("errors");
+        var have = errors?.Elements("approved").Select(a => (string?)a.Attribute("hash") ?? "").ToList() ?? [];
+        if (have.SequenceEqual(model.ApprovedErrors))
+            return;
+        if (model.ApprovedErrors.Count == 0)
+        {
+            errors?.Remove();
+            return;
+        }
+        if (errors is null)
+        {
+            errors = new XElement("errors");
+            board.Add(errors);
+        }
+        errors.RemoveNodes();
+        foreach (var hash in model.ApprovedErrors)
+            errors.Add(new XElement("approved", new XAttribute("hash", hash)));
     }
 
     private static string Number(double value) => (Math.Round(value, 6) + 0.0).ToString("0.######", CultureInfo.InvariantCulture);

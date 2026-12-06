@@ -45,7 +45,7 @@ public static class PolygonPour
         var isolate = polygon.Isolate;
 
         // The outline is the middle of the polygon's border line: the copper reaches half its width beyond it.
-        var area = CopperGeometry.Inflate(Clipper.Union(new PathsD { CopperGeometry.Path(polygon.Vertices) }, FillRule.EvenOdd), width / 2);
+        var area = CopperGeometry.Inflate(CopperGeometry.Union(new PathsD { CopperGeometry.Path(polygon.Vertices) }, FillRule.EvenOdd), width / 2);
         if (inside is not null)
             area = CopperGeometry.Intersect(area, inside);
         var restrict = RestrictAreas(board, layer);
@@ -114,11 +114,11 @@ public static class PolygonPour
         foreach (var piece in CopperGeometry.Areas(fill, layer))
         {
             var paths = CopperGeometry.Paths(piece);
-            var region = Clipper.Union(paths, FillRule.EvenOdd);
+            var region = CopperGeometry.Union(paths, FillRule.EvenOdd);
             if (Clipper.Area(CopperGeometry.Intersect(region, anchorsUnion)) > 1e-6)
                 kept.AddRange(paths);
         }
-        return kept.Count == 0 ? [] : Clipper.Union(kept, FillRule.EvenOdd);
+        return kept.Count == 0 ? [] : CopperGeometry.Union(kept, FillRule.EvenOdd);
     }
 
     // The other signals' copper with its clearance (for where thermal bars may go).

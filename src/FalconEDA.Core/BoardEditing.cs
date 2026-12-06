@@ -1,9 +1,37 @@
 namespace FalconEDA.Core;
 
-/// <summary>A board's editable state, for undo: where the elements are and the signals' tracks and vias.</summary>
+/// <summary>What GROUP selected on a board.</summary>
+public sealed class BoardGroup
+{
+    public List<Element> Elements { get; } = new();
+    public List<Wire> Wires { get; } = new();
+    public List<Via> Vias { get; } = new();
+    public List<Polygon> Polygons { get; } = new();
+    public List<Circle> Circles { get; } = new();
+    public List<Rectangle> Rectangles { get; } = new();
+    public List<Text> Texts { get; } = new();
+    public List<Hole> Holes { get; } = new();
+
+    public int Count => Elements.Count + Wires.Count + Vias.Count + Polygons.Count + Circles.Count + Rectangles.Count + Texts.Count + Holes.Count;
+}
+
+/// <summary>One element as it was: everything about it that can be edited.</summary>
+public sealed record ElementState(Element Element, string Name, string Value, string LibraryKey, string Package, Point Position,
+    Rotation Rotation, bool Smashed, bool Locked, IReadOnlyList<PlacedAttribute> Attributes);
+
+/// <summary>One signal as it was: its name, class, pads, tracks, vias and polygons (the polygons kept as objects).</summary>
+public sealed record SignalState(Signal Signal, string Name, int Class, IReadOnlyList<(string Element, string Pad)> Contacts,
+    IReadOnlyList<Wire> Wires, IReadOnlyList<Via> Vias, IReadOnlyList<(Polygon Polygon, Polygon Was)> Polygons);
+
+/// <summary>
+/// A board's editable state, for undo: its elements, signals, drawing and holes, so that any change (a move, a
+/// route, a rename, a drawn polygon, an element added from the schematic) can be taken back.
+/// </summary>
 public sealed record BoardSnapshot(
-    IReadOnlyDictionary<string, (Point Position, Rotation Rotation, IReadOnlyList<PlacedAttribute> Attributes)> Elements,
-    IReadOnlyList<(Signal Signal, IReadOnlyList<Wire> Wires, IReadOnlyList<Via> Vias)> Signals);
+    IReadOnlyList<ElementState> Elements,
+    IReadOnlyList<SignalState> Signals,
+    IReadOnlyList<Wire> Wires, IReadOnlyList<Circle> Circles, IReadOnlyList<(Polygon Polygon, Polygon Was)> Polygons,
+    IReadOnlyList<Rectangle> Rectangles, IReadOnlyList<Text> Texts, IReadOnlyList<Hole> Holes);
 
 /// <summary>Picking and changing what is on a board: elements, tracks, vias.</summary>
 public sealed partial class Board
@@ -186,27 +214,284 @@ public sealed partial class Board
         return null;
     }
 
+    /// <summary>SPLIT: a track cut in two at <paramref name="at"/> (on it), giving a corner that can be moved.</summary>
+    public Wire Split(Signal signal, Wire wire, Point at)
+    {
+        var second = wire.Clone();
+        second.Source = null;
+        second.From = at;
+        second.Curve = 0;
+        wire.To = at;
+        wire.Curve = 0;
+        signal.Wires.Insert(signal.Wires.IndexOf(wire) + 1, second);
+        return second;
+    }
+
+    /// <summary>RIPUP of a whole signal: all its tracks and vias go; its pads show airwires again.</summary>
+    public void RipupSignal(Signal signal)
+    {
+        signal.Wires.RemoveAll(w => w.Layer is >= 1 and <= 16);
+        signal.Vias.Clear();
+    }
+
+    /// <summary>RIPUP of everything: every signal's tracks and vias.</summary>
+    public void RipupAll()
+    {
+        foreach (var signal in Signals)
+            RipupSignal(signal);
+    }
+
+    /// <summary>Renames an element, its pads' places in the signals following.</summary>
+    public void RenameElement(Element element, string name)
+    {
+        if (Elements.ContainsKey(name))
+            throw new ArgumentException($"There is already a part called {name}.", nameof(name));
+        Elements.Remove(element.Name);
+        foreach (var signal in Signals)
+        {
+            for (var i = 0; i < signal.Contacts.Count; i++)
+            {
+                if (signal.Contacts[i].Element == element.Name)
+                    signal.Contacts[i] = (name, signal.Contacts[i].Pad);
+            }
+        }
+        element.Name = name;
+        Elements[name] = element;
+    }
+
+    /// <summary>
+    /// SMASH: the element's name and value become texts of their own, placed where the package draws them, to be
+    /// moved apart from the part. Smashed again, they go back into the package's places.
+    /// </summary>
+    public void Smash(Element element, bool smash)
+    {
+        element.Attributes.RemoveAll(a => a.Position is not null && a.Name is "NAME" or "VALUE");
+        element.Smashed = smash;
+        if (!smash || PackageOf(element) is not { } package)
+            return;
+        var transform = element.Transform;
+        foreach (var text in package.Graphics.Texts.Where(t => t.Value is ">NAME" or ">VALUE"))
+        {
+            var rotation = new Rotation(GeometryMath.NormalizeAngle(text.Rotation.Angle + (element.IsBottom ? -1 : 1) * element.Rotation.Angle),
+                text.Rotation.Mirror ^ element.IsBottom);
+            element.Attributes.Add(new PlacedAttribute
+            {
+                Name = text.Value[1..],
+                Position = transform.Apply(text.Position),
+                Size = text.Size,
+                Layer = element.IsBottom ? Flip(text.Layer) : text.Layer,
+                Rotation = rotation,
+                Align = text.Align,
+                Font = text.Font,
+                Ratio = text.Ratio,
+            });
+        }
+    }
+
+    /// <summary>A smashed name or value text near <paramref name="p"/>, for MOVE and DELETE.</summary>
+    public (Element Element, PlacedAttribute Attribute)? AttributeAt(Point p, double radius) => Elements.Values
+        .Where(e => e.Smashed)
+        .SelectMany(e => e.Attributes.Where(a => a.Position is not null && a.Display != AttributeDisplay.Off).Select(a => (Element: e, Attribute: a)))
+        .Where(x => x.Attribute.Position!.Value.DistanceTo(p) <= Math.Max(radius, x.Attribute.Size))
+        .OrderBy(x => x.Attribute.Position!.Value.DistanceTo(p))
+        .Select(x => ((Element, PlacedAttribute)?)x)
+        .FirstOrDefault();
+
+    /// <summary>What is drawn on the board itself (not in a package) near <paramref name="p"/>: a line, circle, rectangle, polygon, text or hole.</summary>
+    public object? DrawingAt(Point p, double radius)
+    {
+        var best = (Item: (object?)null, Distance: double.MaxValue);
+        void Consider(object item, double distance)
+        {
+            if (distance <= radius && distance < best.Distance)
+                best = (item, distance);
+        }
+        foreach (var w in Plain.Wires)
+            Consider(w, Math.Max(0, w.DistanceTo(p) - w.Width / 2));
+        foreach (var c in Plain.Circles)
+            Consider(c, c.Width == 0 ? Math.Max(0, c.Center.DistanceTo(p) - c.Radius) : Math.Abs(c.Center.DistanceTo(p) - c.Radius));
+        foreach (var t in Plain.Texts)
+            Consider(t, Math.Max(0, t.Position.DistanceTo(p) - t.Size));
+        foreach (var h in Holes)
+            Consider(h, Math.Max(0, h.Position.DistanceTo(p) - h.Drill / 2));
+        foreach (var r in Plain.Rectangles)
+        {
+            var inside = p.X >= r.Min.X && p.X <= r.Max.X && p.Y >= r.Min.Y && p.Y <= r.Max.Y;
+            Consider(r, inside ? 0 : double.MaxValue);
+        }
+        foreach (var poly in Plain.Polygons.Concat(Signals.SelectMany(s => s.Polygons)))
+        {
+            var edge = Enumerable.Range(0, poly.Vertices.Count)
+                .Min(i => new Wire { From = poly.Vertices[i], To = poly.Vertices[(i + 1) % poly.Vertices.Count] }.DistanceTo(p));
+            Consider(poly, edge);
+        }
+        return best.Item;
+    }
+
+    /// <summary>The signal a polygon belongs to, if it is a copper polygon of one.</summary>
+    public Signal? SignalOf(Polygon polygon) => Signals.FirstOrDefault(s => s.Polygons.Contains(polygon));
+
+    /// <summary>GROUP: what lies in the rectangle: parts (by origin), tracks and lines (both ends), vias, drawing, texts and holes.</summary>
+    public BoardGroup GroupIn(Point a, Point b)
+    {
+        var (min, max) = (new Point(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y)), new Point(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)));
+        bool In(Point p) => p.X >= min.X && p.X <= max.X && p.Y >= min.Y && p.Y <= max.Y;
+        var group = new BoardGroup();
+        group.Elements.AddRange(Elements.Values.Where(e => In(e.Position) && !e.Locked));
+        foreach (var signal in Signals)
+        {
+            group.Wires.AddRange(signal.Wires.Where(w => In(w.From) && In(w.To)));
+            group.Vias.AddRange(signal.Vias.Where(v => In(v.Position)));
+            group.Polygons.AddRange(signal.Polygons.Where(p => p.Vertices.All(In)));
+        }
+        group.Wires.AddRange(Plain.Wires.Where(w => In(w.From) && In(w.To)));
+        group.Polygons.AddRange(Plain.Polygons.Where(p => p.Vertices.All(In)));
+        group.Circles.AddRange(Plain.Circles.Where(c => In(c.Center)));
+        group.Rectangles.AddRange(Plain.Rectangles.Where(r => In(r.Min) && In(r.Max)));
+        group.Texts.AddRange(Plain.Texts.Where(t => In(t.Position)));
+        group.Holes.AddRange(Holes.Where(h => In(h.Position)));
+        return group;
+    }
+
+    /// <summary>
+    /// Moves a group: its parts (with their texts), tracks, vias and drawing. Tracks outside the group that end on
+    /// what moves (a pad, a via, a track end of the group) stretch to follow, as with one part.
+    /// </summary>
+    public void MoveGroup(BoardGroup group, Point delta)
+    {
+        var moving = new List<(Point At, int Layer)>();
+        var names = group.Elements.Select(e => e.Name).ToHashSet();
+        moving.AddRange(PadPositions().Where(p => names.Contains(p.Element)).Select(p => (p.At, p.Layer)));
+        moving.AddRange(group.Vias.Select(v => (v.Position, 0)));
+        moving.AddRange(group.Wires.SelectMany(w => new[] { (w.From, w.Layer), (w.To, w.Layer) }));
+        bool Moves(Point p, int layer) => moving.Any(m => (m.Layer == 0 || m.Layer == layer) && m.At.DistanceTo(p) < 1e-4);
+
+        var inGroup = group.Wires.ToHashSet();
+        foreach (var wire in Signals.SelectMany(s => s.Wires).Concat(Plain.Wires).Where(w => !inGroup.Contains(w)))
+        {
+            var (from, to) = (Moves(wire.From, wire.Layer), Moves(wire.To, wire.Layer));
+            if (from)
+                wire.From += delta;
+            if (to)
+                wire.To += delta;
+        }
+        foreach (var element in group.Elements)
+        {
+            element.Position += delta;
+            foreach (var attribute in element.Attributes.Where(a => a.Position is not null))
+                attribute.Position += delta;
+        }
+        foreach (var wire in group.Wires)
+        {
+            wire.From += delta;
+            wire.To += delta;
+        }
+        foreach (var via in group.Vias)
+            via.Position += delta;
+        foreach (var polygon in group.Polygons)
+            polygon.Vertices = polygon.Vertices.Select(v => v + delta).ToList();
+        foreach (var circle in group.Circles)
+            circle.Center += delta;
+        foreach (var rectangle in group.Rectangles)
+        {
+            rectangle.Min += delta;
+            rectangle.Max += delta;
+        }
+        foreach (var text in group.Texts)
+            text.Position += delta;
+        foreach (var hole in group.Holes)
+            hole.Position += delta;
+    }
+
+    /// <summary>Deletes a group's tracks, vias and drawing (parts are deleted in the schematic).</summary>
+    public void DeleteGroup(BoardGroup group)
+    {
+        foreach (var signal in Signals)
+        {
+            signal.Wires.RemoveAll(group.Wires.Contains);
+            signal.Vias.RemoveAll(group.Vias.Contains);
+            signal.Polygons.RemoveAll(group.Polygons.Contains);
+        }
+        Plain.Wires.RemoveAll(group.Wires.Contains);
+        Plain.Polygons.RemoveAll(group.Polygons.Contains);
+        Plain.Circles.RemoveAll(group.Circles.Contains);
+        Plain.Rectangles.RemoveAll(group.Rectangles.Contains);
+        Plain.Texts.RemoveAll(group.Texts.Contains);
+        Holes.RemoveAll(group.Holes.Contains);
+        foreach (var polygon in group.Polygons)
+            Poured.Remove(polygon);
+    }
+
     public BoardSnapshot Capture() => new(
-        Elements.Values.ToDictionary(e => e.Name, e => (e.Position, e.Rotation, (IReadOnlyList<PlacedAttribute>)e.Attributes.Select(a => a.Clone()).ToList())),
-        Signals.Select(s => (s, (IReadOnlyList<Wire>)s.Wires.Select(w => w.Clone()).ToList(), (IReadOnlyList<Via>)s.Vias.Select(v => v.Clone()).ToList())).ToList());
+        Elements.Values.Select(e => new ElementState(e, e.Name, e.Value, e.LibraryKey, e.Package, e.Position, e.Rotation, e.Smashed, e.Locked,
+            e.Attributes.Select(a => a.Clone()).ToList())).ToList(),
+        Signals.Select(s => new SignalState(s, s.Name, s.Class, s.Contacts.ToList(), s.Wires.Select(w => w.Clone()).ToList(),
+            s.Vias.Select(v => v.Clone()).ToList(), s.Polygons.Select(p => (p, p.Clone())).ToList())).ToList(),
+        Plain.Wires.Select(w => w.Clone()).ToList(), Plain.Circles.Select(c => c.Clone()).ToList(),
+        Plain.Polygons.Select(p => (p, p.Clone())).ToList(), Plain.Rectangles.Select(r => r.Clone()).ToList(),
+        Plain.Texts.Select(t => t.Clone()).ToList(), Holes.Select(h => h.Clone()).ToList());
 
     public void Restore(BoardSnapshot snapshot)
     {
-        foreach (var (name, (position, rotation, attributes)) in snapshot.Elements)
+        Elements.Clear();
+        foreach (var state in snapshot.Elements)
         {
-            if (!Elements.TryGetValue(name, out var element))
-                continue;
-            element.Position = position;
-            element.Rotation = rotation;
-            element.Attributes.Clear();
-            element.Attributes.AddRange(attributes.Select(a => a.Clone()));
+            var e = state.Element;
+            e.Name = state.Name;
+            e.Value = state.Value;
+            e.LibraryKey = state.LibraryKey;
+            e.Package = state.Package;
+            e.Position = state.Position;
+            e.Rotation = state.Rotation;
+            e.Smashed = state.Smashed;
+            e.Locked = state.Locked;
+            e.Attributes.Clear();
+            e.Attributes.AddRange(state.Attributes.Select(a => a.Clone()));
+            Elements[e.Name] = e;
         }
-        foreach (var (signal, wires, vias) in snapshot.Signals)
+        Signals.Clear();
+        foreach (var state in snapshot.Signals)
         {
-            signal.Wires.Clear();
-            signal.Wires.AddRange(wires.Select(w => w.Clone()));
-            signal.Vias.Clear();
-            signal.Vias.AddRange(vias.Select(v => v.Clone()));
+            var s = state.Signal;
+            s.Name = state.Name;
+            s.Class = state.Class;
+            s.Contacts.Clear();
+            s.Contacts.AddRange(state.Contacts);
+            s.Wires.Clear();
+            s.Wires.AddRange(state.Wires.Select(w => w.Clone()));
+            s.Vias.Clear();
+            s.Vias.AddRange(state.Vias.Select(v => v.Clone()));
+            s.Polygons.Clear();
+            s.Polygons.AddRange(state.Polygons.Select(p => Back(p.Polygon, p.Was)));
+            Signals.Add(s);
         }
+        Plain.Wires.Clear();
+        Plain.Wires.AddRange(snapshot.Wires.Select(w => w.Clone()));
+        Plain.Circles.Clear();
+        Plain.Circles.AddRange(snapshot.Circles.Select(c => c.Clone()));
+        Plain.Polygons.Clear();
+        Plain.Polygons.AddRange(snapshot.Polygons.Select(p => Back(p.Polygon, p.Was)));
+        Plain.Rectangles.Clear();
+        Plain.Rectangles.AddRange(snapshot.Rectangles.Select(r => r.Clone()));
+        Plain.Texts.Clear();
+        Plain.Texts.AddRange(snapshot.Texts.Select(t => t.Clone()));
+        Holes.Clear();
+        Holes.AddRange(snapshot.Holes.Select(h => h.Clone()));
+        // A pour no longer of this board's polygons is dropped.
+        foreach (var gone in Poured.Keys.Where(p => !Signals.Any(s => s.Polygons.Contains(p))).ToList())
+            Poured.Remove(gone);
+    }
+
+    // A polygon brought back as it was, keeping the object (its pour stays with it).
+    private static Polygon Back(Polygon polygon, Polygon was)
+    {
+        polygon.Vertices = was.Vertices;
+        polygon.Width = was.Width;
+        polygon.Layer = was.Layer;
+        polygon.Isolate = was.Isolate;
+        polygon.Rank = was.Rank;
+        polygon.Thermals = was.Thermals;
+        polygon.Orphans = was.Orphans;
+        return polygon;
     }
 }

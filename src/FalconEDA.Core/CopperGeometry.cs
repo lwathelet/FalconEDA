@@ -18,6 +18,9 @@ public sealed record CopperItem(CopperKind Kind, Signal? Signal, int Layer, Path
     /// <summary>Width and height of a pad, SMD or via (for thermal bars and mask openings).</summary>
     public double Size { get; init; }
 
+    /// <summary>What it was made from (the track's wire).</summary>
+    public object? Source { get; init; }
+
     /// <summary>The element it belongs to, if any.</summary>
     public string? Element { get; init; }
 
@@ -25,6 +28,9 @@ public sealed record CopperItem(CopperKind Kind, Signal? Signal, int Layer, Path
     /// Package copper that joins pads of different signals (a printed coil, a net tie): the signals it may touch.
     /// </summary>
     public IReadOnlySet<Signal> Ties { get; init; } = new HashSet<Signal>();
+
+    /// <summary>For package copper: which joined piece it is part of (the pieces of one coil share a number).</summary>
+    public int Piece { get; init; }
 }
 
 /// <summary>Areas of copper on a board, with Clipper2 doing the polygon arithmetic (mm, to 0.1 µm).</summary>
@@ -41,12 +47,13 @@ public static class CopperGeometry
     /// A closed outline as a solid area, whichever way round it was drawn: Clipper takes a clockwise outline for a
     /// hole (a part mirrored onto the bottom turns its pads round), which would shrink when grown.
     /// </summary>
-    public static PathsD Solid(IEnumerable<Point> points) => Clipper.Union(new PathsD { Path(points) }, FillRule.NonZero);
+    public static PathsD Solid(IEnumerable<Point> points) => Union(new PathsD { Path(points) });
 
     public static PathsD Inflate(PathsD paths, double delta) =>
         delta == 0 ? paths : Clipper.InflatePaths(paths, delta, JoinType.Round, EndType.Polygon, 2, Precision, ArcTolerance);
 
-    public static PathsD Union(PathsD paths) => Clipper.Union(paths, FillRule.NonZero);
+    // Clipper's union without a precision rounds to 0.01 mm: always give ours.
+    public static PathsD Union(PathsD paths, FillRule rule = FillRule.NonZero) => Clipper.BooleanOp(ClipType.Union, paths, null, rule, Precision);
     public static PathsD Difference(PathsD a, PathsD b) => Clipper.Difference(a, b, FillRule.NonZero, Precision);
     public static PathsD Intersect(PathsD a, PathsD b) => Clipper.Intersect(a, b, FillRule.NonZero, Precision);
 
@@ -131,7 +138,7 @@ public static class CopperGeometry
             foreach (var wire in signal.Wires.Where(w => layers.Contains(w.Layer)))
             {
                 items.Add(new CopperItem(CopperKind.Track, signal, wire.Layer, Stroke(WirePoints(wire), wire.Width),
-                    new Point((wire.From.X + wire.To.X) / 2, (wire.From.Y + wire.To.Y) / 2), $"track of {signal.Name}") { Size = wire.Width });
+                    new Point((wire.From.X + wire.To.X) / 2, (wire.From.Y + wire.To.Y) / 2), $"track of {signal.Name}") { Size = wire.Width, Source = wire });
             }
             foreach (var via in signal.Vias)
             {
@@ -150,7 +157,7 @@ public static class CopperGeometry
                 {
                     foreach (var area in board.Poured.GetValueOrDefault(polygon) ?? [])
                     {
-                        items.Add(new CopperItem(CopperKind.Pour, signal, polygon.Layer, Clipper.Union(Paths(area), FillRule.EvenOdd), area.Vertices[0], $"polygon of {signal.Name}"));
+                        items.Add(new CopperItem(CopperKind.Pour, signal, polygon.Layer, Union(Paths(area), FillRule.EvenOdd), area.Vertices[0], $"polygon of {signal.Name}"));
                     }
                 }
             }
@@ -195,6 +202,8 @@ public static class CopperGeometry
     // Copper drawn in a package belongs to the signal of the pads it touches, piece by piece through the pieces
     // it touches (an antenna on its feed pad), as in Eagle. Copper joining pads of different signals (a printed
     // coil) gets none, but may touch those signals.
+    private static int _pieces;
+
     private static void JoinPackageCopper(List<CopperItem> items)
     {
         bool Touches(CopperItem a, CopperItem b) =>
@@ -217,9 +226,10 @@ public static class CopperGeometry
             }
             foreach (var piece in pieces.GroupBy(Find))
             {
+                var number = ++_pieces;
                 var signals = pads.Where(p => p.Signal is not null && piece.Any(i => Touches(p, items[i]))).Select(p => p.Signal!).ToHashSet();
                 foreach (var i in piece)
-                    items[i] = signals.Count == 1 ? items[i] with { Signal = signals.First() } : items[i] with { Ties = signals };
+                    items[i] = signals.Count == 1 ? items[i] with { Signal = signals.First(), Piece = number } : items[i] with { Ties = signals, Piece = number };
             }
         }
     }
@@ -319,7 +329,7 @@ public static class CopperGeometry
             if (chain.Count >= 3 && chain[0].DistanceTo(chain[^1]) <= 0.01)
                 loops.Add(Path(chain));
         }
-        return loops.Count == 0 ? null : Clipper.Union(loops, FillRule.EvenOdd);
+        return loops.Count == 0 ? null : Union(loops, FillRule.EvenOdd);
     }
 
     /// <summary>The areas of a Clipper result as polygons with holes (islands inside holes are areas of their own).</summary>

@@ -123,6 +123,27 @@ public sealed class EditorCanvas : Control
     /// <summary>Without an editor: a place to point out (a DRC finding), drawn as a ring with a cross.</summary>
     public CorePoint? PreviewMarker { get; set; }
 
+    /// <summary>Without an editor: copper to point out (a DRC finding), drawn hatched with a white frame around it, as Eagle does.</summary>
+    public IReadOnlyList<IReadOnlyList<CorePoint>>? PreviewHighlight { get; set; }
+
+    /// <summary>Whether the highlight gets a white frame around it (a DRC finding; not SHOW).</summary>
+    public bool PreviewHighlightFramed { get; set; } = true;
+
+    /// <summary>The layer whose colour the highlight is hatched in.</summary>
+    public int PreviewHighlightLayer { get; set; }
+
+    /// <summary>Brings an area into the middle of the view, about a third of it across.</summary>
+    public void ShowArea(CorePoint min, CorePoint max)
+    {
+        _autoFit = false;
+        var size = Math.Max(Math.Max(max.X - min.X, max.Y - min.Y), 0.5);
+        if (Bounds.Width > 0 && Bounds.Height > 0)
+            _scale = Math.Clamp(Math.Min(Bounds.Width, Bounds.Height) / (size * 3), 4, 400);
+        var c = new CorePoint((min.X + max.X) / 2, (min.Y + max.Y) / 2);
+        _offset = new Point(Bounds.Width / 2 - c.X * _scale, Bounds.Height / 2 + c.Y * _scale);
+        InvalidateVisual();
+    }
+
     /// <summary>Brings a point into the middle of the view, close enough to see what is there.</summary>
     public void ShowPoint(CorePoint p)
     {
@@ -329,7 +350,9 @@ public sealed class EditorCanvas : Control
             DrawDrawing(context, _preview);
             foreach (var wire in PreviewTool?.Preview ?? [])
                 DrawWire(context, wire);
-            if (PreviewMarker is { } pointed)
+            if (PreviewHighlight is { Count: > 0 } highlight)
+                DrawHighlight(context, highlight);
+            else if (PreviewMarker is { } pointed)
             {
                 var m = ToScreen(pointed);
                 context.DrawEllipse(null, MarkerPen, m, 14, 14);
@@ -413,6 +436,36 @@ public sealed class EditorCanvas : Control
     }
 
     // The drawing itself, on the visible layers.
+    // A DRC finding as Eagle shows it: the copper concerned hatched in its layer's colour, a white frame around it.
+    private void DrawHighlight(DrawingContext context, IReadOnlyList<IReadOnlyList<CorePoint>> outlines)
+    {
+        var geometry = new StreamGeometry();
+        using (var g = geometry.Open())
+        {
+            g.SetFillRule(FillRule.EvenOdd);
+            foreach (var outline in outlines.Where(o => o.Count >= 3))
+            {
+                g.BeginFigure(ToScreen(outline[0]), true);
+                foreach (var v in outline.Skip(1))
+                    g.LineTo(ToScreen(v));
+                g.EndFigure(true);
+            }
+        }
+        var colour = LayerBrush(PreviewHighlightLayer) is ISolidColorBrush { Color: var c } ? Color.FromRgb(c.R, c.G, c.B) : Colors.Red;
+        var bright = Color.FromRgb((byte)Math.Min(255, colour.R + 90), (byte)Math.Min(255, colour.G + 90), (byte)Math.Min(255, colour.B + 90));
+        var box = geometry.Bounds;
+        using (context.PushGeometryClip(geometry))
+        {
+            context.FillRectangle(new SolidColorBrush(colour, 0.45), box);
+            var pen = new Pen(new SolidColorBrush(bright), 1);
+            for (var x = box.Left - box.Height; x < box.Right; x += 6)
+                context.DrawLine(pen, new Point(x, box.Bottom), new Point(x + box.Height, box.Top));
+        }
+        context.DrawGeometry(null, new Pen(new SolidColorBrush(bright), 1), geometry);
+        if (PreviewHighlightFramed)
+            context.DrawRectangle(null, new Pen(Brushes.White, 2), box.Inflate(8));
+    }
+
     // The order Eagle stacks layers in: bottom copper, inner layers, top copper, then pads and vias, the drilled
     // holes punched through them, the other layers by number, and last the names written on pads and tracks.
     private static int DrawRank(int layer) => layer switch

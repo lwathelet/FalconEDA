@@ -74,7 +74,7 @@ public sealed class SkiaTextOutliner : ITextOutliner
                 result.Add(outline);
             }
         }
-        return result.Count == 0 ? result : Clipper.Union(result, FillRule.NonZero);
+        return result.Count == 0 ? result : CopperGeometry.Union(result);
     }
 
     // The contours of a path as points, curves cut into short straight pieces.

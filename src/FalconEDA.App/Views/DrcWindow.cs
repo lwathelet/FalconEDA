@@ -11,17 +11,19 @@ using FalconEDA.Core;
 namespace FalconEDA.App.Views;
 
 /// <summary>
-/// The findings of the DRC, by kind. Selecting one shows the place on the board, marked; the window stays open
-/// beside the board while things are fixed, and Check again runs the DRC anew (polygons poured first).
+/// The findings of the DRC, by kind, errors first. Selecting one shows the place on the board, marked; the window
+/// stays open beside the board while things are fixed, and Check again runs the DRC anew (polygons poured first).
+/// Approve accepts a finding as intended (saved in the board); approved ones are listed last, greyed.
 /// </summary>
 public sealed class DrcWindow : Window
 {
     private readonly ListBox _list;
     private readonly TextBlock _summary = new() { Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap };
     private readonly ComboBox _filter = new() { MinWidth = 160 };
+    private readonly Button _approve = new() { Content = "Approve", MinWidth = 100, IsEnabled = false };
     private IReadOnlyList<DrcIssue> _issues = [];
 
-    public DrcWindow(Action<DrcIssue> show, Action checkAgain)
+    public DrcWindow(Action<DrcIssue> show, Action checkAgain, Action<DrcIssue, bool> approve)
     {
         Title = "DRC";
         Width = 680;
@@ -37,18 +39,18 @@ public sealed class DrcWindow : Window
                 {
                     Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Margin = new Thickness(0, 0, 8, 0),
                     VerticalAlignment = VerticalAlignment.Center,
-                    Background = issue?.Kind is "Airwire" ? Brushes.Orange : Brushes.Red,
+                    Background = issue?.Approved == true ? Brushes.Gray : issue?.Kind is "Airwire" ? Brushes.Orange : Brushes.Red,
                 };
                 DockPanel.SetDock(mark, Dock.Left);
                 var where = new TextBlock
                 {
-                    Text = issue is null ? "" : $"{issue.Kind}{(issue.Layer > 0 ? $", layer {issue.Layer}" : "")}",
+                    Text = issue is null ? "" : $"{(issue.Approved ? "approved, " : "")}{issue.Kind}{(issue.Layer > 0 ? $", layer {issue.Layer}" : "")}",
                     Opacity = 0.6, Margin = new Thickness(8, 0, 0, 0),
                 };
                 DockPanel.SetDock(where, Dock.Right);
                 row.Children.Add(mark);
                 row.Children.Add(where);
-                row.Children.Add(new TextBlock { Text = issue?.Text, TextWrapping = TextWrapping.Wrap });
+                row.Children.Add(new TextBlock { Text = issue?.Text, TextWrapping = TextWrapping.Wrap, Opacity = issue?.Approved == true ? 0.5 : 1 });
                 return row;
             }),
         };
@@ -56,6 +58,12 @@ public sealed class DrcWindow : Window
         {
             if (_list.SelectedItem is DrcIssue issue)
                 show(issue);
+            UpdateApprove();
+        };
+        _approve.Click += (_, _) =>
+        {
+            if (_list.SelectedItem is DrcIssue issue)
+                approve(issue, !issue.Approved);
         };
         _filter.SelectionChanged += (_, _) => Fill();
 
@@ -64,6 +72,7 @@ public sealed class DrcWindow : Window
         var close = new Button { Content = "Close", MinWidth = 90, IsCancel = true };
         close.Click += (_, _) => Close();
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        buttons.Children.Add(_approve);
         buttons.Children.Add(again);
         buttons.Children.Add(close);
 
@@ -92,10 +101,22 @@ public sealed class DrcWindow : Window
         var keep = _filter.SelectedItem as string;
         _filter.ItemsSource = kinds.Select(k => k == "All" ? $"All ({issues.Count})" : $"{k} ({issues.Count(i => i.Kind == k)})").ToList();
         _filter.SelectedIndex = Math.Max(0, kinds.FindIndex(k => keep?.StartsWith(k) == true));
-        _summary.Text = issues.Count == 0
+        var errors = issues.Where(i => !i.Approved).ToList();
+        var approved = issues.Count - errors.Count;
+        _summary.Text = (errors.Count == 0
             ? "No errors: the board meets its design rules and is fully routed."
-            : $"{issues.Count} finding(s): " + string.Join(", ", issues.GroupBy(i => i.Kind).Select(g => $"{g.Count()} {g.Key.ToLowerInvariant()}")) + ".";
+            : $"{errors.Count} error(s): " + string.Join(", ", errors.GroupBy(i => i.Kind).Select(g => $"{g.Count()} {g.Key.ToLowerInvariant()}")) + ".")
+            + (approved > 0 ? $" {approved} approved." : "");
         Fill();
+        UpdateApprove();
+    }
+
+    private void UpdateApprove()
+    {
+        var issue = _list.SelectedItem as DrcIssue;
+        _approve.IsEnabled = issue is not null && issue.Kind != "Airwire";
+        _approve.Content = issue?.Approved == true ? "Disapprove" : "Approve";
+        ToolTip.SetTip(_approve, issue?.Approved == true ? "Take back the approval (saved in the board)." : "Accept this finding as intended (saved in the board).");
     }
 
     private void Fill()

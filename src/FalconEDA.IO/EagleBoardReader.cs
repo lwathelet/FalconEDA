@@ -30,6 +30,8 @@ public static class EagleBoardReader
 
         foreach (var param in element.Element("designrules")?.Elements("param") ?? [])
             board.Rules.Values[Str(param, "name")] = Str(param, "value");
+        foreach (var approved in element.Element("errors")?.Elements("approved") ?? [])
+            board.ApprovedErrors.Add(Str(approved, "hash"));
 
         foreach (var attribute in element.Element("attributes")?.Elements("attribute") ?? [])
             board.Attributes[Str(attribute, "name")] = Str(attribute, "value");

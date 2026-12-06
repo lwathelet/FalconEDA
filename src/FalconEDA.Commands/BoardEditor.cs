@@ -6,7 +6,7 @@ namespace FalconEDA.Commands;
 /// Editing a board: the tools (MOVE, ROTATE, MIRROR, ROUTE, VIA, DELETE, RIPUP), the routing layer, width and
 /// via drill, and undo. Every change goes through <see cref="Edit"/>, which keeps the state before it for UNDO.
 /// </summary>
-public sealed class BoardEditor
+public sealed partial class BoardEditor
 {
     private readonly Stack<BoardSnapshot> _undo = new();
     private readonly Stack<BoardSnapshot> _redo = new();
@@ -78,6 +78,8 @@ public sealed class BoardEditor
         Tool?.Cancel();
         _redo.Push(Board.Capture());
         Board.Restore(_undo.Pop());
+        if (Group is not null)
+            SetGroup(null);
         IsModified = true;
         Changed?.Invoke();
     }
@@ -88,6 +90,8 @@ public sealed class BoardEditor
             return;
         _undo.Push(Board.Capture());
         Board.Restore(_redo.Pop());
+        if (Group is not null)
+            SetGroup(null);
         IsModified = true;
         Changed?.Invoke();
     }
@@ -139,10 +143,38 @@ public sealed class BoardEditor
     private Action? Delete(Point p)
     {
         var radius = Grid / 2;
+        if (Group is { } group && InGroup(p))
+        {
+            SetGroup(null);
+            return () => Board.DeleteGroup(group);
+        }
         if (Board.ViaAt(p, radius) is var (viaSignal, via))
             return () => viaSignal.Vias.Remove(via);
         if (Board.TrackAt(p, radius) is var (signal, wire))
             return () => signal.Wires.Remove(wire);
+        // What is drawn on the board: lines, circles, rectangles, polygons (copper ones too), texts, holes.
+        switch (Board.DrawingAt(p, radius))
+        {
+            case Wire line:
+                return () => Board.Plain.Wires.Remove(line);
+            case Circle circle:
+                return () => Board.Plain.Circles.Remove(circle);
+            case Rectangle rectangle:
+                return () => Board.Plain.Rectangles.Remove(rectangle);
+            case Text text:
+                return () => Board.Plain.Texts.Remove(text);
+            case Hole hole:
+                return () => Board.Holes.Remove(hole);
+            case Polygon polygon:
+                return () =>
+                {
+                    if (Board.SignalOf(polygon) is { } owner)
+                        owner.Polygons.Remove(polygon);
+                    else
+                        Board.Plain.Polygons.Remove(polygon);
+                    Board.Poured.Remove(polygon);
+                };
+        }
         Say(Board.ElementAt(p) is { } e ? $"{e.Name}: parts are deleted in the schematic." : "Nothing to delete there.");
         return null;
     }
@@ -199,6 +231,8 @@ public sealed class BoardMoveTool : ITool
     // What a track or via move drags along: each wire end (From or To) and vias, moved by the same step.
     private readonly List<(Wire Wire, bool From)> _ends = new();
     private Via? _via;
+    // Anything else carried (a smashed text, drawing on the board): how it moves by a step.
+    private Action<Point>? _shift;
     private string? _what;
     private BoardSnapshot? _before;
     private Point _last;
@@ -230,6 +264,16 @@ public sealed class BoardMoveTool : ITool
     {
         var board = _editor.Board;
         _before = board.Capture();
+
+        // In the group: all of it moves.
+        if (_editor.Group is { } group && _editor.InGroup(p))
+        {
+            _shift = d => board.MoveGroup(group, d);
+            _what = $"Group ({group.Count} objects)";
+            _last = _editor.Snap(p);
+            Begin();
+            return;
+        }
 
         // A via, then a track, then a part: the copper on top is what the click meant.
         if (board.ViaAt(p, pickRadius) is var (viaSignal, via))
@@ -264,6 +308,15 @@ public sealed class BoardMoveTool : ITool
             }
             return;
         }
+        if (board.AttributeAt(p, pickRadius) is var (owner, attribute))
+        {
+            _shift = d => attribute.Position = attribute.Position!.Value + d;
+            _what = $"{attribute.Name} of {owner.Name}";
+            Start(attribute.Position!.Value);
+            return;
+        }
+        if (board.DrawingAt(p, pickRadius) is { } drawing && PickDrawing(drawing, p, pickRadius))
+            return;
         if (board.ElementAt(p) is { } element)
         {
             if (element.Locked)
@@ -281,6 +334,69 @@ public sealed class BoardMoveTool : ITool
             return;
         }
         _before = null;
+    }
+
+    // Drawing on the board: a line moves as a track does (a corner, or the segment with its neighbours); the
+    // other things move whole.
+    private bool PickDrawing(object drawing, Point p, double pickRadius)
+    {
+        var plain = _editor.Board.Plain;
+        switch (drawing)
+        {
+            case Wire line:
+                var length = line.From.DistanceTo(line.To);
+                var corner = Math.Min(Math.Max(pickRadius * 2, line.Width), length / 4);
+                var lines = plain.Wires.Where(w => w.Layer == line.Layer).ToList();
+                IEnumerable<(Wire, bool)> At(Point at) => lines.SelectMany(w => new[] { (w, true), (w, false) }).Where(x => (x.Item2 ? x.w.From : x.w.To).DistanceTo(at) < 1e-4);
+                _what = "Line";
+                if (line.From.DistanceTo(p) <= corner || line.To.DistanceTo(p) <= corner)
+                {
+                    var end = line.From.DistanceTo(p) <= line.To.DistanceTo(p) ? line.From : line.To;
+                    _ends.AddRange(At(end));
+                    Start(end);
+                }
+                else
+                {
+                    _ends.Add((line, true));
+                    _ends.Add((line, false));
+                    _ends.AddRange(At(line.From).Concat(At(line.To)).Where(e => e.Item1 != line));
+                    _last = _editor.Snap(p);
+                    Begin();
+                }
+                return true;
+            case Text text:
+                _shift = d => text.Position += d;
+                _what = $"Text {text.Value}";
+                Start(text.Position);
+                return true;
+            case Hole hole:
+                _shift = d => hole.Position += d;
+                _what = "Hole";
+                Start(hole.Position);
+                return true;
+            case Circle circle:
+                _shift = d => circle.Center += d;
+                _what = "Circle";
+                Start(circle.Center);
+                return true;
+            case Rectangle rectangle:
+                _shift = d =>
+                {
+                    rectangle.Min += d;
+                    rectangle.Max += d;
+                };
+                _what = "Rectangle";
+                _last = _editor.Snap(p);
+                Begin();
+                return true;
+            case Polygon polygon:
+                _shift = d => polygon.Vertices = polygon.Vertices.Select(v => v + d).ToList();
+                _what = "Polygon";
+                _last = _editor.Snap(p);
+                Begin();
+                return true;
+        }
+        return false;
     }
 
     // A corner or via: it jumps onto the grid at once and then follows the mouse.
@@ -321,6 +437,7 @@ public sealed class BoardMoveTool : ITool
         }
         if (_via is not null)
             _via.Position += delta;
+        _shift?.Invoke(delta);
     }
 
     public void Move(Point p)
@@ -362,6 +479,7 @@ public sealed class BoardMoveTool : ITool
     {
         _carried = null;
         _via = null;
+        _shift = null;
         _ends.Clear();
         _what = null;
         _before = null;

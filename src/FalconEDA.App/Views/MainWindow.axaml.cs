@@ -400,6 +400,7 @@ public partial class MainWindow : Window
             window.SchematicRequested += () => SwitchToSchematicAsync(path);
             window.Closed += (_, _) => _boards.Remove(path);
             window.Saved += () => SaveSchematicOf(window);
+            window.PartEdited += (old, name, value) => BackAnnotate(window, old, name, value);
             _boards[path] = window;
             window.Show();
             ScheduleBoardSync(immediately: true);
@@ -486,6 +487,25 @@ public partial class MainWindow : Window
         {
             _syncing = false;
         }
+    }
+
+    // A part renamed or given another value on the board: the schematic of that board follows (one undo step there).
+    private void BackAnnotate(BoardWindow board, string old, string name, string value)
+    {
+        if (ViewModel is not { } vm || !LinkedBoards().Contains(board))
+            return;
+        var schematic = vm.Editor.Schematic;
+        if (!schematic.Parts.ContainsKey(old) || old != name && schematic.Parts.ContainsKey(name))
+            return;
+        vm.Editor.Checkpoint(allSheets: true);
+        if (old != name)
+            schematic.RenamePart(old, name);
+        // The board shows the value the schematic would give it; only a real change goes back.
+        if (FalconEDA.Core.BoardSync.Expect(schematic).Elements.TryGetValue(name, out var expected) && expected.Value != value)
+            schematic.Parts[name] = schematic.Parts[name].WithValue(value);
+        schematic.PartsModified = true;
+        vm.Editor.NotifyChanged();
+        vm.Status = old != name ? $"{old} renamed {name} (from the board)." : $"{name} = {value} (from the board).";
     }
 
     // The board's Save: the schematic goes with it, when it has changes.

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Clipper2Lib;
 
 namespace FalconEDA.Core;
@@ -12,12 +13,25 @@ public interface ITextOutliner
 }
 
 /// <summary>One Gerber file of a CAM job: its name, the file it writes, the layers it draws and what it is.</summary>
-public sealed record CamLayer(string Name, string FileName, IReadOnlyList<int> Layers, string Function, string Side, int CopperIndex);
+public sealed record CamLayer(string Name, string FileName, IReadOnlyList<int> Layers, string Function, string Side, int CopperIndex)
+{
+    /// <summary>The output as it was read (its JSON), so settings not edited here are written back unchanged.</summary>
+    public string? Raw { get; init; }
+}
 
-/// <summary>A CAM job: the Gerber files and the drill files' name pattern (Eagle's .cam, JSON).</summary>
+/// <summary>A CAM job: the Gerber files and the drill files' name pattern (the .cam file, JSON).</summary>
 public sealed record CamJob(string Description, IReadOnlyList<CamLayer> Layers, string DrillPattern, bool JobFile)
 {
-    /// <summary>Reads an Eagle CAM job (.cam): its Gerber layers and its drill output.</summary>
+    /// <summary>The folder the Gerber files go to (their names start with it), as the job's %PREFIX.</summary>
+    public string GerberPrefix { get; init; } = "";
+
+    /// <summary>The folder the drill files go to, as the job's %DRILLPREFIX.</summary>
+    public string DrillPrefix { get; init; } = "";
+
+    /// <summary>The job as it was read, so its other outputs (assembly, drawings) and header are kept when saved.</summary>
+    public string? Source { get; init; }
+
+    /// <summary>Reads a CAM job (.cam): its Gerber layers and its drill output.</summary>
     public static CamJob Read(string json)
     {
         using var doc = JsonDocument.Parse(json);
@@ -26,12 +40,14 @@ public sealed record CamJob(string Description, IReadOnlyList<CamLayer> Layers, 
         var layers = new List<CamLayer>();
         var drill = "drill_%FROM_%TO.xln";
         var jobFile = false;
+        var (gerberPrefix, drillPrefix) = ("", "");
         foreach (var output in root.GetProperty("outputs").EnumerateArray())
         {
             var type = output.TryGetProperty("output_type", out var t) ? t.GetString() : "";
             var prefix = output.TryGetProperty("filename_prefix", out var p) ? p.GetString() ?? "" : "";
             if (type == "gerber")
             {
+                gerberPrefix = prefix;
                 jobFile = output.TryGetProperty("generate_job_file", out var g) && g.ValueKind == JsonValueKind.True;
                 foreach (var layer in output.GetProperty("outputs").EnumerateArray())
                 {
@@ -44,11 +60,12 @@ public sealed record CamJob(string Description, IReadOnlyList<CamLayer> Layers, 
                     var numbers = layer.TryGetProperty("layers", out var l) ? l.EnumerateArray().Select(x => x.GetInt32()).ToList() : [];
                     var name = layer.TryGetProperty("name", out var n) ? n.GetString() ?? fileName : Config("file_function");
                     layers.Add(new CamLayer(name, fileName, numbers, Config("file_function"), Config("layer_type"),
-                        int.TryParse(Config("layer"), out var index) ? index : 0));
+                        int.TryParse(Config("layer"), out var index) ? index : 0) { Raw = layer.GetRawText() });
                 }
             }
             else if (type == "drill")
             {
+                drillPrefix = prefix;
                 foreach (var o in output.GetProperty("outputs").EnumerateArray())
                 {
                     if (o.TryGetProperty("filename_format", out var f))
@@ -56,7 +73,86 @@ public sealed record CamJob(string Description, IReadOnlyList<CamLayer> Layers, 
                 }
             }
         }
-        return new CamJob(description, layers, drill, jobFile);
+        return new CamJob(description, layers, drill, jobFile) { GerberPrefix = gerberPrefix, DrillPrefix = drillPrefix, Source = json };
+    }
+
+    /// <summary>
+    /// The job as a CAM job file (.cam, JSON): its Gerber files and drill output as edited here; its header and
+    /// other outputs (assembly, drawings) as they were read.
+    /// </summary>
+    public string ToJson()
+    {
+        var root = Source is not null && JsonNode.Parse(Source) is JsonObject read ? read : new JsonObject
+        {
+            ["author"] = new JsonObject { ["name"] = "FalconEDA" },
+            ["output_type"] = "directory",
+            ["type"] = "EAGLE CAM job",
+            ["units"] = "metric",
+            ["version"] = "9.2.0",
+        };
+        root["description"] = new JsonObject { ["EN"] = Description };
+        root["timestamp"] = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+        var outputs = root["outputs"] as JsonArray ?? new JsonArray();
+        root["outputs"] = outputs;
+        JsonObject Output(string type)
+        {
+            if (outputs.OfType<JsonObject>().FirstOrDefault(o => (string?)o["output_type"] == type) is { } have)
+                return have;
+            var made = new JsonObject { ["output_type"] = type, ["outputs"] = new JsonArray() };
+            outputs.Insert(type == "gerber" ? 0 : Math.Min(1, outputs.Count), made);
+            return made;
+        }
+
+        var gerber = Output("gerber");
+        gerber["filename_prefix"] = GerberPrefix;
+        gerber["generate_job_file"] = JobFile;
+        gerber["format_specifier"] ??= new JsonObject { ["decimal"] = 4, ["integer"] = 3 };
+        var layers = new JsonArray();
+        foreach (var layer in Layers)
+        {
+            var o = layer.Raw is not null && JsonNode.Parse(layer.Raw) is JsonObject raw ? raw : new JsonObject
+            {
+                ["advanced_options"] = new JsonObject { ["mirror"] = false, ["offset_x"] = 0, ["offset_y"] = 0, ["rotate"] = false, ["upside_down"] = false },
+                ["polarity"] = "positive",
+                ["type"] = "gerber_layer",
+            };
+            o["name"] = layer.Name;
+            o["filename_format"] = GerberPrefix.Length > 0 && layer.FileName.StartsWith(GerberPrefix + "/", StringComparison.Ordinal)
+                ? "%PREFIX" + layer.FileName[GerberPrefix.Length..] : layer.FileName;
+            o["layers"] = new JsonArray(layer.Layers.Select(n => (JsonNode)n).ToArray());
+            o["board_outline"] = layer.Function == "Profile";
+            var config = o["config"] as JsonObject ?? new JsonObject();
+            config["file_function"] = layer.Function;
+            if (layer.Function == "Copper")
+            {
+                config["layer"] = layer.CopperIndex;
+                config["layer_type"] = layer.Side;
+                config["layer_details"] ??= "mixed";
+            }
+            else
+            {
+                config.Remove("layer");
+                if (layer.Side.Length > 0)
+                    config["layer_type"] = layer.Side;
+                else
+                    config.Remove("layer_type");
+            }
+            o["config"] = config;
+            layers.Add(o);
+        }
+        gerber["outputs"] = layers;
+
+        var drill = Output("drill");
+        drill["filename_prefix"] = DrillPrefix;
+        var drillFormat = DrillPrefix.Length > 0 && DrillPattern.StartsWith(DrillPrefix + "/", StringComparison.Ordinal)
+            ? "%DRILLPREFIX" + DrillPattern[DrillPrefix.Length..] : DrillPattern;
+        var drills = drill["outputs"] as JsonArray ?? new JsonArray();
+        if (drills.OfType<JsonObject>().FirstOrDefault() is { } first)
+            first["filename_format"] = drillFormat;
+        else
+            drills.Add(new JsonObject { ["name"] = "Auto Drill", ["type"] = "autodrills", ["filename_format"] = drillFormat });
+        drill["outputs"] = drills;
+        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
     /// <summary>Eagle's usual job for a board of these copper layers, when the board has no .cam of its own.</summary>
@@ -76,7 +172,7 @@ public sealed record CamJob(string Description, IReadOnlyList<CamLayer> Layers, 
         layers.Add(new("Solderpaste Bottom", "CAMOutputs/GerberFiles/solderpaste_bottom.gbr", [32], "Paste", "bottom", 0));
         layers.Add(new("Silkscreen Top", "CAMOutputs/GerberFiles/silkscreen_top.gbr", [21, 25], "Legend", "top", 0));
         layers.Add(new("Silkscreen Bottom", "CAMOutputs/GerberFiles/silkscreen_bottom.gbr", [22, 26], "Legend", "bottom", 0));
-        return new CamJob("Default job", layers, "CAMOutputs/DrillFiles/drill_%FROM_%TO.xln", true);
+        return new CamJob("Default job", layers, "CAMOutputs/DrillFiles/drill_%FROM_%TO.xln", true) { GerberPrefix = "CAMOutputs/GerberFiles", DrillPrefix = "CAMOutputs/DrillFiles" };
     }
 }
 
@@ -170,7 +266,7 @@ public static class Cam
             foreach (var polygon in signal.Polygons.Where(p => p.Layer == layer))
             {
                 foreach (var area in board.Poured.GetValueOrDefault(polygon) ?? [])
-                    g.Area(Clipper.Union(CopperGeometry.Paths(area), FillRule.EvenOdd));
+                    g.Area(CopperGeometry.Union(CopperGeometry.Paths(area), FillRule.EvenOdd));
             }
         }
         foreach (var signal in board.Signals)
