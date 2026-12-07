@@ -321,4 +321,121 @@ public class BoardToolsTests
             Assert.Same(tool, editor.Tool);
         }
     }
+
+    // Both resistors on the top, A to be routed from R1.2 (10.8, 10) to R2.1 (29.2, 10), and a track of T standing
+    // across the way at x 20.
+    private static (Board Board, BoardEditor Editor) Crossing(string aWires = "")
+    {
+        var text = Text.Replace("value=\"1k\" x=\"30\" y=\"10\" rot=\"MR0\"", "value=\"1k\" x=\"30\" y=\"10\"")
+            .Replace("<signal name=\"A\">", "<signal name=\"T\"><wire x1=\"20\" y1=\"5\" x2=\"20\" y2=\"15\" width=\"0.2\" layer=\"1\"/></signal><signal name=\"A\">" + aWires);
+        var board = EagleBoardReader.Read(XDocument.Parse(text), "t");
+        foreach (var signal in board.Signals.Where(s => s.Name == "B"))
+        {
+            signal.Wires.Clear();
+            signal.Vias.Clear();
+        }
+        return (board, new BoardEditor(board, 0.1) { Bend = WireBend.Direct });
+    }
+
+    [Fact]
+    public void Walking_around_finds_a_way_past_another_signal_with_its_clearance()
+    {
+        var (board, editor) = Crossing();
+        editor.RouteMode = RouteMode.Walkaround;
+        editor.Width = 0.2;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Move(new Point(29.2, 10));
+        Assert.NotEmpty(editor.Tool.Preview);
+        editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
+        var a = board.Signals.Single(s => s.Name == "A");
+        Assert.NotEmpty(a.Wires);
+        Assert.DoesNotContain(Ratsnest.Build(board), w => w.Signal == "A");
+        // Round the end of T's track (y 5 to 15), not through it.
+        Assert.Contains(a.Wires, w => w.From.Y < 5 || w.From.Y > 15);
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind is "Clearance" or "Overlap" && i.Text.Contains("of A") && i.Text.Contains("of T"));
+    }
+
+    [Fact]
+    public void Loop_removal_takes_out_the_old_way_when_a_new_route_joins_the_same_points()
+    {
+        var old = "<wire x1=\"10.8\" y1=\"10\" x2=\"10.8\" y2=\"3\" width=\"0.2\" layer=\"1\"/><wire x1=\"10.8\" y1=\"3\" x2=\"29.2\" y2=\"3\" width=\"0.2\" layer=\"1\"/><wire x1=\"29.2\" y1=\"3\" x2=\"29.2\" y2=\"10\" width=\"0.2\" layer=\"1\"/>";
+        var (board, editor) = Crossing(old);
+        var a = board.Signals.Single(s => s.Name == "A");
+        Assert.Equal(3, a.Wires.Count);
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
+        Assert.Single(a.Wires);
+        Assert.Equal(10, a.Wires[0].From.Y, 6);
+        editor.Undo();
+        Assert.Equal(3, a.Wires.Count);
+
+        // With loop removal off, the old way stays.
+        editor.LoopRemoval = false;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
+        Assert.Equal(4, a.Wires.Count);
+    }
+
+    [Fact]
+    public void A_corner_radius_rounds_the_bends_and_new_vias_take_the_shape_and_size_set()
+    {
+        var (board, editor) = Crossing();
+        editor.Bend = WireBend.HorizontalThenVertical;
+        editor.CornerRadius = 1;
+        editor.ViaShape = PadShape.Square;
+        editor.ViaDiameter = 0.8;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Click(new Point(14, 13), 0.2, 1);
+        var a = board.Signals.Single(s => s.Name == "A");
+        Assert.Contains(a.Wires, w => w.Curve != 0);
+        editor.Tool.RightClick(new Point(14, 13));
+        var via = Assert.Single(a.Vias);
+        Assert.Equal((PadShape.Square, 0.8), (via.Shape, via.Diameter));
+        Assert.Contains("shape=\"square\"", FalconEDA.IO.SymbolWriter.ViaElement(via).ToString());
+    }
+
+    [Fact]
+    public void Pushing_moves_another_signals_track_aside_and_keeps_it_joined()
+    {
+        var (board, editor) = Crossing();
+        // B dips down to 0.3 mm above where A goes straight.
+        var b = board.Signals.Single(s => s.Name == "B");
+        var corners = new Point[] { new(9.2, 10), new(9.2, 14), new(14, 14), new(14, 10.3), new(26, 10.3), new(26, 14), new(30.8, 14), new(30.8, 10) };
+        b.Wires.AddRange(corners.Zip(corners.Skip(1), (x, y) => new Wire { From = x, To = y, Width = 0.2, Layer = 1 }));
+        board.Signals.Single(s => s.Name == "T").Wires.Clear();
+        editor.RouteMode = RouteMode.Push;
+        editor.Width = 0.2;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Move(new Point(29.2, 10));
+        // The preview shows the new track and where B goes.
+        Assert.True(editor.Tool.Preview.Count > 1);
+        editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
+        var a = board.Signals.Single(s => s.Name == "A");
+        var wire = Assert.Single(a.Wires);
+        Assert.Equal((10.0, 10.0), (wire.From.Y, wire.To.Y));
+        Assert.DoesNotContain(b.Wires, w => w.From.Y == 10.3 && w.To.Y == 10.3);
+        Assert.Empty(Ratsnest.Build(board));
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind is "Clearance" or "Overlap");
+        editor.Undo();
+        Assert.Empty(a.Wires);
+        Assert.Contains(b.Wires, w => w.From.Y == 10.3 && w.To.Y == 10.3);
+    }
+
+    [Fact]
+    public void A_track_that_cannot_go_round_is_not_pushed()
+    {
+        // T crosses A's way from below to above: it cannot be pushed out of it.
+        var (board, editor) = Crossing();
+        editor.RouteMode = RouteMode.Push;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
+        Assert.Empty(board.Signals.Single(s => s.Name == "A").Wires);
+        Assert.Single(board.Signals.Single(s => s.Name == "T").Wires);
+    }
 }

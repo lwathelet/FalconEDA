@@ -303,7 +303,12 @@ public static class Cam
         foreach (var signal in board.Signals)
         {
             foreach (var via in signal.Vias.Where(v => v.Joins(layer)))
-                g.Flash($"C,{N(rules.ViaDiameter(via, layer))}", via.Position);
+            {
+                if (via.Shape == PadShape.Round)
+                    g.Flash($"C,{N(rules.ViaDiameter(via, layer))}", via.Position);
+                else
+                    g.Area(CopperGeometry.ViaShape(via, rules.ViaDiameter(via, layer)));
+            }
         }
     }
 

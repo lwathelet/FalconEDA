@@ -96,6 +96,7 @@ public static class EagleBoardReader
                     Position = Pt(v, "x", "y"),
                     Drill = Dbl(v, "drill"),
                     Diameter = Dbl(v, "diameter"),
+                    Shape = Str(v, "shape", "round") switch { "square" => PadShape.Square, "octagon" => PadShape.Octagon, _ => PadShape.Round },
                     From = int.TryParse(extent[0], out var from) ? from : 1,
                     To = extent.Length > 1 && int.TryParse(extent[1], out var to) ? to : 16,
                     Source = v,

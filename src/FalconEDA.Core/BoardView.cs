@@ -72,7 +72,10 @@ public static class BoardView
             // A via as Eagle shows it: its copper ring, the drilled hole, and in the hole the layers it joins.
             foreach (var via in signal.Vias)
             {
-                g.Circles.Add(new Circle { Center = via.Position, Radius = board.Rules.ViaDiameter(via, 1) / 2, Layer = ViasLayer });
+                if (via.Shape == PadShape.Round)
+                    g.Circles.Add(new Circle { Center = via.Position, Radius = board.Rules.ViaDiameter(via, 1) / 2, Layer = ViasLayer });
+                else
+                    g.Polygons.Add(new Polygon { Vertices = CopperGeometry.ViaShape(via, board.Rules.ViaDiameter(via, 1))[0].Select(CopperGeometry.P).ToList(), Layer = ViasLayer });
                 g.Circles.Add(new Circle { Center = via.Position, Radius = via.Drill / 2, Layer = Package.DrillLayer });
                 g.Texts.Add(new Text
                 {

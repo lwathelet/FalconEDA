@@ -32,6 +32,9 @@ public sealed class Via
     public double Diameter { get; set; }
     public int From { get; init; } = 1;
     public int To { get; init; } = 16;
+
+    /// <summary>The copper's shape: round, square or octagon.</summary>
+    public PadShape Shape { get; set; } = PadShape.Round;
     public object? Source { get; set; }
 
     public double ShownDiameter => Diameter > 0 ? Diameter : Drill + 2 * Math.Max(0.25 * Drill, 0.1524);

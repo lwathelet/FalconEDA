@@ -66,6 +66,25 @@ public sealed class BoardWindow : Window
     [
         new("M3,12 A9,9 0 1 0 21,12 A9,9 0 1 0 3,12 Z", "#868E96"), new("M8,12 A4,4 0 1 0 16,12 A4,4 0 1 0 8,12 Z", "#212529"),
     ];
+    private static readonly Part[] IgnoreIcon =
+    [
+        new("M8,4 H16 V20 H8 Z", "#CED4DA", "#868E96", 1.2), new("M2,12 H22", null, "#C92A2A", 2.6),
+    ];
+    private static readonly Part[] WalkaroundIcon =
+    [
+        new("M8,8 H16 V20 H8 Z", "#CED4DA", "#868E96", 1.2), new("M2,16 H5 L7,4 H17 L19,16 H22", null, "#C92A2A", 2.4),
+    ];
+    // A track bowed aside by a blue one coming in from below.
+    private static readonly Part[] PushIcon =
+    [
+        new("M2,7 H7 L10,4 H14 L17,7 H22", null, "#C92A2A", 2.2), new("M12,22 V10", null, "#1971C2", 2.6),
+        new("M9,13 L12,9 L15,13", null, "#1971C2", 1.6),
+    ];
+    private static readonly Part[] LoopIcon =
+    [
+        new("M3,18 H9 L12,8 H20", null, "#2F9E44", 2.2), new("M3,18 L8,22 H17 L20,18 V8", null, "#2F9E44", 1.6, "2,1.5"),
+        new("M15,13 L21,19 M21,13 L15,19", null, "#C92A2A", 2),
+    ];
     private static readonly Part[] GroupIcon =
     [
         new("M4,4 H20 V20 H4 Z", "#E7F0FB", "#2B6CB0", 1.6, "2,1.5"), new("M13,13 L20,20 M13,13 V18 M13,13 H18", null, "#343A40", 1.8),
@@ -178,6 +197,13 @@ public sealed class BoardWindow : Window
     private readonly TextBox _command = new() { FontFamily = new FontFamily("Consolas"), PlaceholderText = "Type a command, e.g. MOVE R1 (10 20), RIPUP GND, CHANGE WIDTH 0.3, GRID 25 mil" };
     private readonly List<string> _history = new();
     private int _historyAt;
+    private Button _ignore = null!;
+    private Button _walkaround = null!;
+    private Button _push = null!;
+    private Button _loopRemoval = null!;
+    private readonly ComboBox _viaShape = new() { ItemsSource = new[] { "round", "square", "octagon" }, SelectedIndex = 0, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox _diameter = new() { Width = 60, VerticalAlignment = VerticalAlignment.Center, Text = "auto" };
+    private readonly TextBox _radius = new() { Width = 50, VerticalAlignment = VerticalAlignment.Center, Text = "0" };
     private readonly TextBox _size = new() { Width = 60, VerticalAlignment = VerticalAlignment.Center, Text = "1.27" };
 
     /// <summary>A part renamed or given another value on the board (old name, new name, value), for the schematic to follow.</summary>
@@ -424,12 +450,19 @@ public sealed class BoardWindow : Window
         ToolTip.SetTip(_layer, "The copper layer ROUTE draws on; right-click while routing places a via and changes side");
         ToolTip.SetTip(_width, "Track width in mm (a net class asking for more wins)");
         ToolTip.SetTip(_drill, "Drill of new vias in mm");
+        _ignore = Icon(IgnoreIcon, "ROUTE ignores obstacles: tracks go as bent, the DRC tells what comes too close", () => { });
+        _walkaround = Icon(WalkaroundIcon, "ROUTE walks around obstacles: the track finds its way round other signals, keeping the clearances", () => { });
+        _push = Icon(PushIcon, "ROUTE pushes obstacles: other signals' tracks in the way move aside; pads, vias and holes are walked round", () => { });
+        _loopRemoval = Icon(LoopIcon, "Loop removal: a route joining two points already joined takes the old tracks out", () => { });
         var parameters = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 2), Spacing = 6 };
         parameters.Children.AddRange(
         [
             Label("Layer:"), _layer,
             Icon(LayersIcon, "Visible layers (DISPLAY)", async () => await LayersAsync()),
-            Label("Width:"), _width, Label("Drill:"), _drill, Label("Bend:"), _bend, Label("Text size:"), _size,
+            _ignore, _walkaround, _push, _loopRemoval,
+            Label("Width:"), _width, Label("Bend:"), _bend, Label("Radius:"), _radius,
+            Label("Via:"), _viaShape, Label("Drill:"), _drill, Label("Diameter:"), _diameter,
+            Label("Text size:"), _size,
         ]);
 
         // Tool palette: two columns down the left, as in the schematic.
@@ -454,6 +487,39 @@ public sealed class BoardWindow : Window
         _drill.Text = Mm(_editor.Drill);
         _width.LostFocus += (_, _) => _width.Text = Mm(_editor.Width = Parse(_width.Text, _editor.Width));
         _drill.LostFocus += (_, _) => _drill.Text = Mm(_editor.Drill = Parse(_drill.Text, _editor.Drill));
+        // ROUTE's choices, as in the route toolbar: how obstacles are met, loop removal, corner radius, the vias.
+        _diameter.LostFocus += (_, _) =>
+        {
+            var text = _diameter.Text?.Trim() ?? "";
+            _editor.ViaDiameter = text.Length == 0 || text.Equals("auto", StringComparison.OrdinalIgnoreCase) ? 0 : Parse(text, _editor.ViaDiameter);
+            _diameter.Text = _editor.ViaDiameter > 0 ? Mm(_editor.ViaDiameter) : "auto";
+        };
+        _radius.LostFocus += (_, _) =>
+        {
+            _editor.CornerRadius = double.TryParse(_radius.Text?.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var r) && r >= 0 ? r : _editor.CornerRadius;
+            _radius.Text = Mm(_editor.CornerRadius);
+        };
+        _viaShape.SelectionChanged += (_, _) => _editor.ViaShape = _viaShape.SelectedIndex switch { 1 => PadShape.Square, 2 => PadShape.Octagon, _ => PadShape.Round };
+        void Mode(RouteMode mode)
+        {
+            _editor.RouteMode = mode;
+            _ignore.Classes.Set("on", mode == RouteMode.Ignore);
+            _walkaround.Classes.Set("on", mode == RouteMode.Walkaround);
+            _push.Classes.Set("on", mode == RouteMode.Push);
+            if (_editor.Tool is RouteTool)
+                _message.Text = _editor.Tool.Prompt;
+        }
+        _ignore.Click += (_, _) => Mode(RouteMode.Ignore);
+        _walkaround.Click += (_, _) => Mode(RouteMode.Walkaround);
+        _push.Click += (_, _) => Mode(RouteMode.Push);
+        _loopRemoval.Click += (_, _) =>
+        {
+            _editor.LoopRemoval = !_editor.LoopRemoval;
+            _loopRemoval.Classes.Set("on", _editor.LoopRemoval);
+            _message.Text = _editor.LoopRemoval ? "Loop removal on: a route that closes a loop takes the old tracks out." : "Loop removal off.";
+        };
+        Mode(_editor.RouteMode);
+        _loopRemoval.Classes.Set("on", _editor.LoopRemoval);
 
         var bottom = new DockPanel();
         DockPanel.SetDock(_cursor, Dock.Right);

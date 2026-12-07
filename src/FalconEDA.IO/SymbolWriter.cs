@@ -25,7 +25,7 @@ public static class SymbolWriter
         ["smd"] = new() { ["name"] = null, ["x"] = null, ["y"] = null, ["dx"] = null, ["dy"] = null, ["layer"] = null, ["roundness"] = "0", ["rot"] = "R0" },
         ["hole"] = new() { ["x"] = null, ["y"] = null, ["drill"] = null },
         // Vias keep shape and alwaysstop.
-        ["via"] = new() { ["x"] = null, ["y"] = null, ["extent"] = null, ["drill"] = null, ["diameter"] = "0" },
+        ["via"] = new() { ["x"] = null, ["y"] = null, ["extent"] = null, ["drill"] = null, ["diameter"] = "0", ["shape"] = "round" },
     };
 
     public static void Write(XElement symbol, Graphics graphics, IReadOnlyList<Pin> pins) =>
@@ -47,7 +47,8 @@ public static class SymbolWriter
     public static XElement ViaElement(Via via) =>
         new("via", new XAttribute("x", N(via.Position.X)), new XAttribute("y", N(via.Position.Y)),
             new XAttribute("extent", $"{via.From}-{via.To}"), new XAttribute("drill", N(via.Drill)),
-            via.Diameter > 0 ? new XAttribute("diameter", N(via.Diameter)) : null);
+            via.Diameter > 0 ? new XAttribute("diameter", N(via.Diameter)) : null,
+            via.Shape == PadShape.Round ? null : new XAttribute("shape", via.Shape == PadShape.Square ? "square" : "octagon"));
 
     /// <summary>Writes a board's drawing (lines, circles, rectangles, polygons, texts) and holes back into its &lt;plain&gt;.</summary>
     public static void WritePlain(XElement plain, Graphics graphics, IEnumerable<Hole> holes) =>

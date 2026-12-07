@@ -106,6 +106,15 @@ public static class CopperGeometry
         return layers.Count > 0 ? layers : [1, 16];
     }
 
+    /// <summary>A via's copper of this diameter: a circle, or a square or octagon around it.</summary>
+    public static PathsD ViaShape(Via via, double diameter)
+    {
+        if (via.Shape == Core.PadShape.Round)
+            return Circle(via.Position, diameter / 2);
+        var outline = Package.PadOutline(new Pad { Name = "", Position = via.Position, Drill = via.Drill, Diameter = diameter, Shape = via.Shape })!;
+        return Solid(outline);
+    }
+
     /// <summary>A pad's copper on a layer, sized by the design rules, in the element's place.</summary>
     public static PathsD PadShape(Board board, Element element, Pad pad, int layer)
     {
@@ -122,6 +131,11 @@ public static class CopperGeometry
     public static PathsD SmdShape(Element element, Smd smd) => Solid(Package.SmdOutline(smd).Select(element.Transform.Apply));
 
     /// <summary>Every piece of copper and every hole of the board, layer by layer (poured polygons included when poured).</summary>
+    /// <summary>A track's copper.</summary>
+    public static CopperItem TrackItem(Signal signal, Wire wire) =>
+        new(CopperKind.Track, signal, wire.Layer, Stroke(WirePoints(wire), wire.Width),
+            new Point((wire.From.X + wire.To.X) / 2, (wire.From.Y + wire.To.Y) / 2), $"track of {signal.Name}") { Size = wire.Width, Source = wire };
+
     public static List<CopperItem> Items(Board board, bool withPours = true)
     {
         var layers = CopperLayers(board);
@@ -136,16 +150,13 @@ public static class CopperGeometry
         foreach (var signal in board.Signals)
         {
             foreach (var wire in signal.Wires.Where(w => layers.Contains(w.Layer)))
-            {
-                items.Add(new CopperItem(CopperKind.Track, signal, wire.Layer, Stroke(WirePoints(wire), wire.Width),
-                    new Point((wire.From.X + wire.To.X) / 2, (wire.From.Y + wire.To.Y) / 2), $"track of {signal.Name}") { Size = wire.Width, Source = wire });
-            }
+                items.Add(TrackItem(signal, wire));
             foreach (var via in signal.Vias)
             {
                 foreach (var layer in layers.Where(via.Joins))
                 {
                     var d = board.Rules.ViaDiameter(via, layer);
-                    items.Add(new CopperItem(CopperKind.Via, signal, layer, Circle(via.Position, d / 2), via.Position, $"via of {signal.Name}")
+                    items.Add(new CopperItem(CopperKind.Via, signal, layer, ViaShape(via, d), via.Position, $"via of {signal.Name}")
                     {
                         Thermals = board.Rules.Number("slThermalsForVias") != 0, Size = d,
                     });

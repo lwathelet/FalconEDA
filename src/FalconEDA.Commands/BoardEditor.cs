@@ -31,6 +31,24 @@ public sealed partial class BoardEditor
 
     public WireBend Bend { get; set; } = WireBend.StraightThen45;
 
+    /// <summary>How ROUTE treats other signals' copper: go straight through it (Ignore) or find a way round (Walkaround).</summary>
+    public RouteMode RouteMode { get; set; } = RouteMode.Ignore;
+
+    /// <summary>When a route joins two points already joined, the old tracks between them are taken out.</summary>
+    public bool LoopRemoval { get; set; } = true;
+
+    /// <summary>Shape of new vias.</summary>
+    public PadShape ViaShape { get; set; } = PadShape.Round;
+
+    /// <summary>Copper diameter of new vias in mm; 0 lets the design rules decide (auto).</summary>
+    public double ViaDiameter { get; set; }
+
+    /// <summary>Radius of the rounded corners ROUTE makes, in mm; 0 for sharp corners.</summary>
+    public double CornerRadius { get; set; }
+
+    /// <summary>A via as ROUTE and VIA make it now: drill, diameter and shape as set.</summary>
+    public Via NewVia(Point at) => new() { Position = at, Drill = Drill, Diameter = ViaDiameter, Shape = ViaShape };
+
     public ITool? Tool { get; private set; }
     public bool IsModified { get; set; }
     public bool CanUndo => _undo.Count > 0;
@@ -153,7 +171,7 @@ public sealed partial class BoardEditor
             Say("A via goes on a track (its signal is the track's).");
             return null;
         }
-        return () => signal.Vias.Add(new Via { Position = p, Drill = Drill });
+        return () => signal.Vias.Add(NewVia(p));
     }
 
     private Action? Delete(Point p)
@@ -502,24 +520,56 @@ public sealed class BoardMoveTool : ITool
     }
 }
 
+/// <summary>How ROUTE treats the copper of other signals in its way.</summary>
+public enum RouteMode
+{
+    /// <summary>Straight on, as bent; the DRC tells what comes too close.</summary>
+    Ignore,
+
+    /// <summary>A way round the obstacles is found, keeping the clearances.</summary>
+    Walkaround,
+
+    /// <summary>Other signals' tracks in the way are pushed aside; pads, vias and holes are walked round.</summary>
+    Push,
+}
+
 /// <summary>
-/// ROUTE: starts on a pad, via or track end of a signal; each click lays the tracks to there (bent as set) on
-/// the routing layer; a right-click places a via at the last point and goes on on the other side. It ends by
-/// itself on copper of the same signal, or with a double-click.
+/// ROUTE: starts on a pad, via or track end of a signal; each click lays the tracks to there on the routing layer,
+/// bent as set (with rounded corners if a radius is set), round the obstacles in walk-around mode, or pushing other
+/// signals' tracks aside in push mode. A right-click
+/// places a via at the last point and goes on on the other side. It ends by itself on copper of the same signal
+/// (taking out the old tracks that made a loop, if loop removal is on), or with a double-click.
 /// </summary>
 public sealed class RouteTool : ITool
 {
     private readonly BoardEditor _editor;
+    private readonly Dictionary<(int, bool), RoutePlanner> _planners = new();
+    private (Point From, Point To, int Layer, bool Quick, Plan? Plan)? _planned;
+
+    // While the mouse moves the search for a way is kept short, so the preview follows; a click searches fully.
+    private const int QuickLimit = 150_000;
+
+    // The board's copper (without pours), gathered once until the board changes.
+    private List<CopperItem>? _items;
+    private List<CopperItem> Items => _items ??= CopperGeometry.Items(_editor.Board, withPours: false);
+    private readonly List<Wire> _added = new();
     private Signal? _signal;
+    private Point _start;
     private Point _last;
     private Point _cursor;
+    private IReadOnlyList<Wire> _preview = [];
 
     public RouteTool(BoardEditor editor) => _editor = editor;
 
-    public string Prompt => "ROUTE: click a pad or track end to start, click to lay tracks, right-click for a via and the other side, double-click to end.";
+    public string Prompt => _editor.RouteMode switch
+    {
+        RouteMode.Walkaround => "ROUTE (walk around): click a pad or track end to start; the track finds its way round, click to lay it, right-click for a via, double-click to end.",
+        RouteMode.Push => "ROUTE (push): click a pad or track end to start; other signals' tracks in the way move aside, click to lay it, right-click for a via, double-click to end.",
+        _ => "ROUTE: click a pad or track end to start, click to lay tracks, right-click for a via and the other side, double-click to end.",
+    };
     public bool SnapToGrid => true;
 
-    public IReadOnlyList<Wire> Preview => _signal is null ? [] : Pieces(_last, _cursor).ToList();
+    public IReadOnlyList<Wire> Preview => _signal is null ? [] : _preview;
 
     public void Click(Point p, double pickRadius, int clickCount)
     {
@@ -535,7 +585,11 @@ public sealed class RouteTool : ITool
                 return;
             }
             _signal = signal;
-            _last = _cursor = at;
+            _start = _last = _cursor = at;
+            _added.Clear();
+            _planners.Clear();
+            _items = null;
+            _preview = [];
             _editor.Say($"Routing {signal.Name} on layer {_editor.Layer}.");
             _editor.Refresh();
             return;
@@ -560,19 +614,53 @@ public sealed class RouteTool : ITool
             target = hitAt;
             ends = true;
         }
-        var pieces = Pieces(_last, target).ToList();
-        if (pieces.Count > 0)
+        if (Pieces(_last, target) is not (var pieces, var pushes))
         {
-            var signal = _signal;
-            _editor.Edit(() => signal.Wires.AddRange(pieces));
+            _editor.Say(_editor.RouteMode == RouteMode.Push
+                ? "No room to push the tracks there aside: try another point, or another layer with a via."
+                : "No way round the obstacles to there: try another point, or another layer with a via.");
+            return;
+        }
+        var routed = _signal;
+        var (start, removed) = (_start, 0);
+        if (pieces.Count > 0 || ends)
+        {
+            _editor.Edit(() =>
+            {
+                TrackPusher.Apply(pushes);
+                routed.Wires.AddRange(pieces);
+                _added.AddRange(pieces);
+                // The new route joins two points already joined: the old run between them goes.
+                if (ends && _editor.LoopRemoval)
+                    removed = _editor.Board.RemoveLoop(routed, _added, start, target);
+            });
         }
         _last = target;
+        _preview = [];
+        // The board has changed: obstacles are looked at again.
+        _planners.Clear();
+        _planned = null;
+        _items = null;
+        if (removed > 0)
+            _editor.Say($"Loop removed: {removed} old track(s) of {routed.Name} taken out.");
+        else if (pushes.Count > 0)
+            _editor.Say($"Pushed aside: {string.Join(", ", pushes.Select(x => x.Signal.Name).Distinct())}.");
         if (ends)
             End();
     }
 
-    // The canvas redraws the rubber band itself; the board is unchanged until a click.
-    public void Move(Point p) => _cursor = p;
+    public void Move(Point p)
+    {
+        _cursor = p;
+        if (_signal is null)
+            return;
+        _preview = Shown(Pieces(_last, p, quick: true));
+        _editor.Refresh();
+    }
+
+    // What the preview shows: the new tracks, and where pushed tracks go.
+    private static IReadOnlyList<Wire> Shown(Plan? plan) =>
+        plan is (var pieces, var pushes) ? [.. pieces, .. pushes.SelectMany(x => x.Added)] : [];
 
     /// <summary>A via at the last point, and on to the other side (top and bottom; from an inner layer, to the top).</summary>
     public void RightClick(Point p)
@@ -582,8 +670,12 @@ public sealed class RouteTool : ITool
         var signal = _signal;
         var at = _last;
         if (!signal.Vias.Any(v => v.Position.DistanceTo(at) < 1e-4))
-            _editor.Edit(() => signal.Vias.Add(new Via { Position = at, Drill = _editor.Drill }));
+            _editor.Edit(() => signal.Vias.Add(_editor.NewVia(at)));
         _editor.Layer = _editor.Layer == 1 ? 16 : 1;
+        _planners.Clear();
+        _planned = null;
+        _items = null;
+        _preview = Shown(Pieces(_last, _cursor, quick: true));
         _editor.Say($"Via; routing {signal.Name} on layer {_editor.Layer}.");
         _editor.Refresh();
     }
@@ -601,13 +693,53 @@ public sealed class RouteTool : ITool
     private void End()
     {
         _signal = null;
+        _preview = [];
+        _planned = null;
+        _items = null;
+        _added.Clear();
         _editor.Refresh();
     }
 
-    private IEnumerable<Wire> Pieces(Point from, Point to) =>
-        WireRouting.Route(from, to, _editor.Bend).Select(piece => new Wire
+    // The tracks from one point to the next: bent as set (corners rounded by the radius), round the obstacles, or
+    // pushing other tracks aside (with the pushes). Null when no way is found.
+    private Plan? Pieces(Point from, Point to, bool quick = false)
+    {
+        // A quick look that found a way is as good as a full search; one that found none is searched again on a click.
+        if (_planned is { } known && known.From == from && known.To == to && known.Layer == _editor.Layer && (quick || !known.Quick || known.Plan is not null))
+            return known.Plan;
+        var plan = Planned(from, to, quick ? QuickLimit : RoutePlanner.MaxVisited);
+        _planned = (from, to, _editor.Layer, quick, plan);
+        return plan;
+    }
+
+    private Plan? Planned(Point from, Point to, int limit)
+    {
+        var width = _signal is null ? _editor.Width : _editor.WidthFor(_signal);
+        Wire Track(Point a, Point b, double curve = 0) => new() { From = a, To = b, Curve = curve, Width = width, Layer = _editor.Layer };
+        List<Wire>? Around(bool ignoreTracks)
         {
-            From = piece.From, To = piece.To, Curve = piece.Curve,
-            Width = _signal is null ? _editor.Width : _editor.WidthFor(_signal), Layer = _editor.Layer,
-        });
+            var key = (_editor.Layer, ignoreTracks);
+            if (!_planners.TryGetValue(key, out var planner))
+                _planners[key] = planner = new RoutePlanner(_editor.Board, _signal!, _editor.Layer, width, _editor.Grid, ignoreTracks, Items);
+            if (planner.Path(from, to, limit) is not { } corners)
+                return null;
+            return Enumerable.Range(0, corners.Count - 1).Where(i => corners[i].DistanceTo(corners[i + 1]) > 1e-6)
+                .Select(i => Track(corners[i], corners[i + 1])).ToList();
+        }
+        var bent = WireRouting.Route(from, to, _editor.Bend, _editor.CornerRadius, MiterStyle.Round)
+            .Select(piece => Track(piece.From, piece.To, piece.Curve)).ToList();
+        if (_signal is null || from.DistanceTo(to) < 1e-6 || _editor.RouteMode == RouteMode.Ignore)
+            return new Plan(bent, []);
+        if (_editor.RouteMode == RouteMode.Walkaround)
+            return Around(false) is { } around ? new Plan(around, []) : null;
+
+        // Push: as bent if only tracks are in the way, else round the pads, vias and holes; the tracks move aside.
+        if (TrackPusher.Push(_editor.Board, _signal, bent, _editor.Grid, limit, Items) is { } pushes)
+            return new Plan(bent, pushes);
+        if (Around(true) is { } path && TrackPusher.Push(_editor.Board, _signal, path, _editor.Grid, limit, Items) is { } aside)
+            return new Plan(path, aside);
+        return null;
+    }
+
+    private sealed record Plan(List<Wire> Pieces, IReadOnlyList<PushedTracks> Pushes);
 }
