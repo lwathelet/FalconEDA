@@ -744,7 +744,17 @@ public partial class MainWindow : Window
     {
         if (ViewModel is not { } vm)
             return;
-        var visible = await new LayersDialog(vm.Editor.Schematic.Layers, l => FalconEDA.Core.Schematic.IsSchematicLayer(l) || l.Number >= 100).ShowDialog<List<int>?>(this);
+        // Each tick shows at once in the sheet; OK keeps it (DISPLAY), Cancel brings back what was shown.
+        void Live(IReadOnlyList<int> layers)
+        {
+            foreach (var number in layers)
+            {
+                if (vm.Editor.Schematic.Layers.FirstOrDefault(l => l.Number == Math.Abs(number)) is { } layer)
+                    layer.Visible = number > 0;
+            }
+            vm.Editor.NotifyChanged();
+        }
+        var visible = await new LayersDialog(vm.Editor.Schematic.Layers, l => FalconEDA.Core.Schematic.IsSchematicLayer(l) || l.Number >= 100, Live).ShowDialog<List<int>?>(this);
         if (visible is not null)
             vm.RunTextCommand.Execute("DISPLAY " + string.Join(" ", visible));
         CommandBox.Focus();

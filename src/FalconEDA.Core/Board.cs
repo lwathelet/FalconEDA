@@ -65,6 +65,12 @@ public sealed partial class Board
     public List<NetClass> NetClasses { get; } = [new NetClass(0, "default")];
     public Dictionary<string, string> Attributes { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Parts the schematic took off the board, by name: if the part comes back (UNDO of the delete in the
+    /// schematic), it returns as it was, in its place, rather than as a new part beside the board.
+    /// </summary>
+    public Dictionary<string, Element> Removed { get; } = new(StringComparer.Ordinal);
+
     /// <summary>The board's design rules (Eagle's &lt;designrules&gt;), for pad sizes, polygons, DRC and CAM.</summary>
     public DesignRules Rules { get; } = new();
 

@@ -75,6 +75,9 @@ public static class EagleBoardWriter
         foreach (var element in board.Elements.Values)
         {
             var library = board.Libraries.GetValueOrDefault(element.LibraryKey);
+            // A part brought back after its entry was taken out of the file (saved in between): the entry goes back.
+            if (element.Source is XElement detached && detached.Parent is null)
+                elements.Add(detached);
             if (element.Source is not XElement e)
             {
                 e = new XElement("element", new XAttribute("name", element.Name), new XAttribute("library", library?.Name ?? element.LibraryKey),
@@ -145,6 +148,8 @@ public static class EagleBoardWriter
 
         foreach (var signal in board.Signals)
         {
+            if (signal.Source is XElement detachedSignal && detachedSignal.Parent is null)
+                signals.Add(detachedSignal);
             if (signal.Source is not XElement s)
             {
                 s = new XElement("signal", new XAttribute("name", signal.Name), signal.Class != 0 ? new XAttribute("class", signal.Class) : null);

@@ -284,4 +284,41 @@ public class BoardToolsTests
         Assert.Throws<CommandException>(() => editor.Execute("MOVE R99 (1 1)"));
         Assert.Throws<CommandException>(() => editor.Execute("FROBNICATE"));
     }
+
+    [Fact]
+    public void Undo_and_redo_keep_the_tool_for_the_next_click()
+    {
+        var (board, editor) = Open();
+        editor.StartRipup();
+        var ripup = editor.Tool;
+        editor.Tool!.Click(new Point(19, 20), 0.2, 1);
+        Assert.Empty(B(board).Wires);
+        editor.Undo();
+        Assert.Same(ripup, editor.Tool);
+        Assert.Equal(3, B(board).Wires.Count);
+        editor.Redo();
+        Assert.Same(ripup, editor.Tool);
+        editor.Undo();
+        editor.Tool!.Click(new Point(19, 20), 0.2, 1);  // the next click rips up again
+        Assert.Empty(B(board).Wires);
+        editor.Undo();
+
+        // In the middle of carrying a part: undo puts it back and takes back the last change; MOVE stays.
+        editor.StartMove();
+        var move = editor.Tool;
+        editor.Tool!.Click(new Point(10, 10), 0.2, 1);
+        editor.Tool.Move(new Point(15, 15));
+        editor.Undo();
+        Assert.Same(move, editor.Tool);
+        Assert.Equal(new Point(10, 10), board.Elements["R1"].Position);
+
+        foreach (var start in new Action[] { editor.StartRoute, editor.StartWire, editor.StartDelete, editor.StartSplit })
+        {
+            editor.Edit(() => board.Holes.Add(new Hole { Position = new Point(1, 1), Drill = 1 }));
+            start();
+            var tool = editor.Tool;
+            editor.Undo();
+            Assert.Same(tool, editor.Tool);
+        }
+    }
 }

@@ -174,4 +174,39 @@ public class BoardSyncTests
                 File.Delete(file);
         }
     }
+
+    [Fact]
+    public void A_part_deleted_and_brought_back_in_the_schematic_returns_to_its_place_on_the_board()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"falcon-back-{Guid.NewGuid():N}.brd");
+        File.WriteAllText(path, BoardText, new UTF8Encoding(false));
+        try
+        {
+            var without = Schematic.Replace("<part name=\"R2\" library=\"rcl\" deviceset=\"R\" device=\"\" value=\"1k\"/>", "")
+                .Replace("<instance part=\"R2\" gate=\"G$1\" x=\"30\" y=\"10\"/>", "")
+                .Replace("<pinref part=\"R2\" gate=\"G$1\" pin=\"1\"/>", "").Replace("<pinref part=\"R2\" gate=\"G$1\" pin=\"2\"/>", "");
+            var document = BoardDocument.Load(path);
+            BoardSync.Forward(ReadSchematic(without), document.Board);
+            Assert.False(document.Board.Elements.ContainsKey("R2"));
+            // Saved while it is gone: its entry leaves the file.
+            document.IsModified = true;
+            document.Save();
+            Assert.DoesNotContain("element name=\"R2\"", File.ReadAllText(path));
+
+            // UNDO in the schematic: R2 is back, and so is it on the board, where it was, on the bottom.
+            var done = BoardSync.Forward(ReadSchematic(Schematic), document.Board);
+            Assert.Contains("R2 back", done);
+            var r2 = document.Board.Elements["R2"];
+            Assert.Equal(new Point(30, 10), r2.Position);
+            Assert.True(r2.IsBottom);
+            Assert.Empty(Ratsnest.Build(document.Board).Where(a => a.Signal == "B"));
+            document.Save();
+            Assert.Contains("<element name=\"R2\" library=\"rcl\" package=\"R0603\" value=\"1k\" x=\"30\" y=\"10\" rot=\"MR0\"/>", File.ReadAllText(path));
+        }
+        finally
+        {
+            foreach (var file in Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + ".*"))
+                File.Delete(file);
+        }
+    }
 }

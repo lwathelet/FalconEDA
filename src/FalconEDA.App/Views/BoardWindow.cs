@@ -543,7 +543,7 @@ public sealed class BoardWindow : Window
                 _editor.ApplyInfo(changes);
         };
         _editor.PartEdited += (old, name, value) => PartEdited?.Invoke(old, name, value);
-        KeyDown += OnKeyDown;
+        AddHandler(KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Closing += OnClosing;
         Opened += (_, _) => Draw(fit: true);
         UpdateTitle();
@@ -554,9 +554,15 @@ public sealed class BoardWindow : Window
     private static double Parse(string? text, double fallback) =>
         double.TryParse(text?.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : fallback;
 
+    // Seen before any text box (the command line usually has the focus, and a text box takes Ctrl+Z for its own
+    // typing): Ctrl+S and F5 always work; Undo, Redo and Esc work on the board unless text is being typed in a box
+    // (an empty command line counts as not typing); Delete stays with the text box.
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Source is TextBox)
+        var box = FocusManager?.GetFocusedElement() as TextBox;
+        var typing = box is not null && !(box == _command && string.IsNullOrEmpty(box.Text));
+        var always = e.Key == Key.F5 || e.Key == Key.S && e.KeyModifiers == KeyModifiers.Control;
+        if (box is not null && !always && (typing || e.Key == Key.Delete))
             return;
         switch (e.Key, e.KeyModifiers)
         {
@@ -770,7 +776,8 @@ public sealed class BoardWindow : Window
 
     private async Task LayersAsync()
     {
-        var visible = await new LayersDialog(_document.Board.Layers, l => l.Number is >= 1 and <= 52 or >= 100).ShowDialog<List<int>?>(this);
+        // Each tick shows at once; Cancel brings back what was shown.
+        var visible = await new LayersDialog(_document.Board.Layers, l => l.Number is >= 1 and <= 52 or >= 100, Show).ShowDialog<List<int>?>(this);
         if (visible is not null)
             Show(visible);
     }

@@ -13,6 +13,7 @@ namespace FalconEDA.App.Views;
 /// <summary>
 /// Which layers are shown (Eagle's DISPLAY). Tick a layer to show it; Show all, Hide all, and
 /// show or hide the selected rows. Returns each layer's number, negative when hidden, or null when cancelled.
+/// With a live action, every change is shown at once in the drawing; Cancel puts the layers back as they were.
 /// </summary>
 public sealed class LayersDialog : Window
 {
@@ -26,8 +27,11 @@ public sealed class LayersDialog : Window
     {
     }
 
-    /// <summary>The layers <paramref name="shown"/> picks (the board layers for a package being edited).</summary>
-    public LayersDialog(IReadOnlyList<Layer> layers, Func<Layer, bool> shown)
+    /// <summary>
+    /// The layers <paramref name="shown"/> picks (the board layers for a package being edited). <paramref name="live"/>
+    /// gets the layers (numbers, negative when hidden) after each change, to show them at once.
+    /// </summary>
+    public LayersDialog(IReadOnlyList<Layer> layers, Func<Layer, bool> shown, Action<IReadOnlyList<int>>? live = null)
     {
         Title = "Visible layers";
         Width = 380;
@@ -56,10 +60,25 @@ public sealed class LayersDialog : Window
 
         IEnumerable<Row> Listed() => list.Items.OfType<ListBoxItem>().Select(i => (Row)i.Tag!);
         IEnumerable<Row> Selected() => list.SelectedItems?.OfType<ListBoxItem>().Select(i => (Row)i.Tag!) ?? [];
+        List<int> Chosen() => rows.Select(r => r.Check.IsChecked == true ? r.Layer.Number : -r.Layer.Number).ToList();
+        var original = rows.Select(r => r.Layer.Visible ? r.Layer.Number : -r.Layer.Number).ToList();
+        // Each tick shows at once; Show all and the like change many and show once.
+        var quiet = false;
+        foreach (var row in rows)
+        {
+            row.Check.IsCheckedChanged += (_, _) =>
+            {
+                if (!quiet)
+                    live?.Invoke(Chosen());
+            };
+        }
         void SetAll(IEnumerable<Row> which, bool visible)
         {
+            quiet = true;
             foreach (var row in which)
                 row.Check.IsChecked = visible;
+            quiet = false;
+            live?.Invoke(Chosen());
         }
 
         Button Make(string text, System.Action action)
@@ -79,9 +98,17 @@ public sealed class LayersDialog : Window
 
         var ok = new Button { Content = "OK", MinWidth = 90, IsDefault = true };
         // Shown layers as numbers, hidden ones as minus numbers: what DISPLAY takes.
-        ok.Click += (_, _) => Close(rows.Select(r => r.Check.IsChecked == true ? r.Layer.Number : -r.Layer.Number).ToList());
+        ok.Click += (_, _) => Close(Chosen());
         var cancel = new Button { Content = "Cancel", MinWidth = 90, IsCancel = true };
         cancel.Click += (_, _) => Close(null);
+        // Closed without OK (Cancel, Esc, the window's cross): the layers as they were.
+        var accepted = false;
+        ok.Click += (_, _) => accepted = true;
+        Closed += (_, _) =>
+        {
+            if (!accepted)
+                live?.Invoke(original);
+        };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);

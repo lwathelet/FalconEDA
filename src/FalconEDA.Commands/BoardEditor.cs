@@ -73,26 +73,42 @@ public sealed partial class BoardEditor
 
     public void Undo()
     {
+        // Nothing to take back: what the tool is in the middle of is still put back.
         if (_undo.Count == 0)
+        {
+            KeepingTool(null);
             return;
-        Tool?.Cancel();
-        _redo.Push(Board.Capture());
-        Board.Restore(_undo.Pop());
-        if (Group is not null)
-            SetGroup(null);
-        IsModified = true;
-        Changed?.Invoke();
+        }
+        KeepingTool(() =>
+        {
+            _redo.Push(Board.Capture());
+            Board.Restore(_undo.Pop());
+        });
     }
 
     public void Redo()
     {
         if (_redo.Count == 0)
             return;
-        _undo.Push(Board.Capture());
-        Board.Restore(_redo.Pop());
+        KeepingTool(() =>
+        {
+            _undo.Push(Board.Capture());
+            Board.Restore(_redo.Pop());
+        });
+    }
+
+    // UNDO and REDO leave the tool chosen (RIPUP, ROUTE...) for the next click: what it was in the middle of
+    // (a part carried, a track half laid) is abandoned first, as Esc does, but the tool stays.
+    private void KeepingTool(Action? step)
+    {
+        var tool = Tool;
+        tool?.Cancel();
+        step?.Invoke();
         if (Group is not null)
             SetGroup(null);
         IsModified = true;
+        if (tool is not null && Tool != tool)
+            Tool = tool;
         Changed?.Invoke();
     }
 

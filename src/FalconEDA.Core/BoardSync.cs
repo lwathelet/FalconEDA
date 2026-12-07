@@ -138,6 +138,7 @@ public static class BoardSync
 
         foreach (var name in board.Elements.Values.Where(e => !expect.Elements.ContainsKey(e.Name) && !BoardOnly(board, e)).Select(e => e.Name).ToList())
         {
+            board.Removed[name] = board.Elements[name];
             board.Elements.Remove(name);
             foreach (var signal in board.Signals)
                 signal.Contacts.RemoveAll(c => c.Element == name);
@@ -164,6 +165,14 @@ public static class BoardSync
                 continue;
             }
             var copied = CopyPackage(schematic, board, library, package);
+            // A part taken off earlier comes back as it was: its place, side, texts and file entry.
+            if (board.Removed.Remove(name, out var earlier) && earlier.Package == package && earlier.LibraryKey == library)
+            {
+                earlier.Value = value;
+                board.Elements[name] = earlier;
+                done.Add($"{name} back");
+                continue;
+            }
             board.Elements[name] = new Element
             {
                 Name = name, LibraryKey = library, Package = package, Value = value, Position = place(copied),

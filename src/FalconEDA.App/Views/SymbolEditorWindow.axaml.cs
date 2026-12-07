@@ -121,7 +121,17 @@ public partial class SymbolEditorWindow : Window
         Func<FalconEDA.Core.Layer, bool> shown = vm.IsPackage
             ? l => l.Number is >= 1 and <= 52 or >= 100
             : FalconEDA.Core.Schematic.IsSchematicLayer;
-        var visible = await new LayersDialog(vm.Editor.Schematic.Layers, shown).ShowDialog<System.Collections.Generic.List<int>?>(this);
+        // Each tick shows at once; OK keeps it (DISPLAY), Cancel brings back what was shown.
+        void Live(System.Collections.Generic.IReadOnlyList<int> layers)
+        {
+            foreach (var number in layers)
+            {
+                if (vm.Editor.Schematic.Layers.FirstOrDefault(l => l.Number == Math.Abs(number)) is { } layer)
+                    layer.Visible = number > 0;
+            }
+            vm.Editor.NotifyChanged();
+        }
+        var visible = await new LayersDialog(vm.Editor.Schematic.Layers, shown, Live).ShowDialog<System.Collections.Generic.List<int>?>(this);
         if (visible is not null)
         {
             // DISPLAY changes only the layers listed; those of the other kind stay as they are.
