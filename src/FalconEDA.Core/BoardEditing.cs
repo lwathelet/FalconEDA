@@ -31,7 +31,11 @@ public sealed record BoardSnapshot(
     IReadOnlyList<ElementState> Elements,
     IReadOnlyList<SignalState> Signals,
     IReadOnlyList<Wire> Wires, IReadOnlyList<Circle> Circles, IReadOnlyList<(Polygon Polygon, Polygon Was)> Polygons,
-    IReadOnlyList<Rectangle> Rectangles, IReadOnlyList<Text> Texts, IReadOnlyList<Hole> Holes);
+    IReadOnlyList<Rectangle> Rectangles, IReadOnlyList<Text> Texts, IReadOnlyList<Hole> Holes)
+{
+    /// <summary>The design rules as they were.</summary>
+    public DesignRules? Rules { get; init; }
+}
 
 /// <summary>Picking and changing what is on a board: elements, tracks, vias.</summary>
 public sealed partial class Board
@@ -429,7 +433,7 @@ public sealed partial class Board
             s.Vias.Select(v => v.Clone()).ToList(), s.Polygons.Select(p => (p, p.Clone())).ToList())).ToList(),
         Plain.Wires.Select(w => w.Clone()).ToList(), Plain.Circles.Select(c => c.Clone()).ToList(),
         Plain.Polygons.Select(p => (p, p.Clone())).ToList(), Plain.Rectangles.Select(r => r.Clone()).ToList(),
-        Plain.Texts.Select(t => t.Clone()).ToList(), Holes.Select(h => h.Clone()).ToList());
+        Plain.Texts.Select(t => t.Clone()).ToList(), Holes.Select(h => h.Clone()).ToList()) { Rules = Rules.Clone() };
 
     public void Restore(BoardSnapshot snapshot)
     {
@@ -477,6 +481,8 @@ public sealed partial class Board
         Plain.Texts.AddRange(snapshot.Texts.Select(t => t.Clone()));
         Holes.Clear();
         Holes.AddRange(snapshot.Holes.Select(h => h.Clone()));
+        if (snapshot.Rules is { } rules)
+            Rules.CopyFrom(rules);
         // A pour no longer of this board's polygons is dropped.
         foreach (var gone in Poured.Keys.Where(p => !Signals.Any(s => s.Polygons.Contains(p))).ToList())
             Poured.Remove(gone);

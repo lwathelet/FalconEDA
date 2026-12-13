@@ -19,6 +19,7 @@ public static class EagleBoardWriter
         WriteElements(Child(xml, "elements", before: "signals"), board);
         WriteSignals(Child(xml, "signals", before: null), board);
         WriteErrors(xml, board);
+        WriteRules(xml, board.Rules);
         SymbolWriter.WritePlain(Child(xml, "plain", before: "libraries", "attributes", "elements", "signals"), board.Plain, board.Holes);
     }
 
@@ -162,15 +163,19 @@ public static class EagleBoardWriter
                 s.SetAttributeValue("class", signal.Class == 0 ? null : netClass);
 
             // Pads: those still on the signal keep their element (and its route attributes); new ones follow them.
-            var wanted = signal.Contacts.ToHashSet();
-            var present = new HashSet<(string, string)>();
+            // A pad listed more than once (some files have it twice) stays so, as many times as the signal has it.
+            var wanted = new Dictionary<(string, string), int>();
+            foreach (var contact in signal.Contacts)
+                wanted[contact] = wanted.GetValueOrDefault(contact) + 1;
             foreach (var contact in s.Elements("contactref").ToList())
             {
                 var key = ((string?)contact.Attribute("element") ?? "", (string?)contact.Attribute("pad") ?? "");
-                if (!wanted.Contains(key) || !present.Add(key))
+                if (wanted.GetValueOrDefault(key) > 0)
+                    wanted[key]--;
+                else
                     contact.Remove();
             }
-            foreach (var (element, pad) in signal.Contacts.Where(c => !present.Contains(c)))
+            foreach (var (element, pad) in wanted.SelectMany(x => Enumerable.Repeat(x.Key, x.Value)))
             {
                 var fresh = new XElement("contactref", new XAttribute("element", element), new XAttribute("pad", pad));
                 if (s.Elements("contactref").LastOrDefault() is { } last)
@@ -179,6 +184,59 @@ public static class EagleBoardWriter
                     s.AddFirst(fresh);
             }
             SymbolWriter.WriteSignal(s, signal.Wires, signal.Vias, signal.Polygons);
+        }
+    }
+
+    // The design rules: only the values, name and descriptions that changed are written.
+    private static void WriteRules(XElement board, DesignRules rules)
+    {
+        var xml = board.Element("designrules");
+        if (xml is null)
+        {
+            if (rules.Values.Count == 0 && rules.Name.Length == 0)
+                return;
+            xml = new XElement("designrules", new XAttribute("name", rules.Name));
+            var next = new[] { "autorouter", "elements", "signals" }.Select(n => board.Element(n)).FirstOrDefault(e => e is not null);
+            if (next is not null)
+                next.AddBeforeSelf(xml);
+            else
+                board.Add(xml);
+        }
+        if (xml.Attribute("name") is not null || rules.Name.Length > 0)
+            SetText(xml, "name", rules.Name);
+        var descriptions = xml.Elements("description").ToList();
+        foreach (var (language, text) in rules.Descriptions)
+        {
+            var have = descriptions.FirstOrDefault(d => ((string?)d.Attribute("language") ?? "en") == language);
+            if (have is null)
+            {
+                var made = new XElement("description", new XAttribute("language", language), text);
+                if (descriptions.LastOrDefault() is { } last)
+                    last.AddAfterSelf(made);
+                else
+                    xml.AddFirst(made);
+                descriptions.Add(made);
+            }
+            else if (have.Value != text)
+                have.Value = text;
+        }
+        foreach (var gone in descriptions.Where(d => !rules.Descriptions.ContainsKey((string?)d.Attribute("language") ?? "en")).ToList())
+            gone.Remove();
+        var parameters = xml.Elements("param").ToList();
+        foreach (var (name, value) in rules.Values)
+        {
+            var have = parameters.FirstOrDefault(p => (string?)p.Attribute("name") == name);
+            if (have is null)
+            {
+                var made = new XElement("param", new XAttribute("name", name), new XAttribute("value", value));
+                if (parameters.LastOrDefault() is { } last)
+                    last.AddAfterSelf(made);
+                else
+                    xml.Add(made);
+                parameters.Add(made);
+            }
+            else
+                SetText(have, "value", value);
         }
     }
 

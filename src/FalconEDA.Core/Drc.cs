@@ -269,26 +269,41 @@ public static class Drc
             yield return (hole.Position, hole.Drill, false, "Hole", 1, 16);
     }
 
-    // The distance Eagle asks between two kinds of copper.
+    // The distance asked between two kinds of copper of different signals. SMDs count as pads here.
     private static double Required(DesignRules rules, CopperKind a, CopperKind b)
     {
         static int Rank(CopperKind k) => k switch
         {
-            CopperKind.Smd => 0, CopperKind.Pad => 1, CopperKind.Via => 2, _ => 3,
+            CopperKind.Smd or CopperKind.Pad => 1, CopperKind.Via => 2, _ => 3,
         };
         if (Rank(a) > Rank(b))
             (a, b) = (b, a);
-        return (a, b) switch
+        return (Rank(a), Rank(b)) switch
         {
-            (CopperKind.Smd, CopperKind.Smd) => rules.Mm("mdSmdSmd"),
-            (CopperKind.Smd, CopperKind.Pad) => rules.Mm("mdSmdPad"),
-            (CopperKind.Smd, CopperKind.Via) => rules.Mm("mdSmdVia"),
-            (CopperKind.Pad, CopperKind.Pad) => rules.Mm("mdPadPad"),
-            (CopperKind.Pad, CopperKind.Via) => rules.Mm("mdPadVia"),
-            (CopperKind.Via, CopperKind.Via) => rules.Mm("mdViaVia"),
-            (CopperKind.Smd or CopperKind.Pad, _) => rules.Mm("mdWirePad"),
-            (CopperKind.Via, _) => rules.Mm("mdWireVia"),
+            (1, 1) => rules.Mm("mdPadPad"),
+            (1, 2) => rules.Mm("mdPadVia"),
+            (2, 2) => rules.Mm("mdViaVia"),
+            (1, _) => rules.Mm("mdWirePad"),
+            (2, _) => rules.Mm("mdWireVia"),
             _ => rules.Mm("mdWireWire"),
+        };
+    }
+
+    // The distance asked between an SMD and a pad, SMD or via of its own signal (0: not checked). An SMD and an SMD
+    // or pad of the same part are not measured, nor an SMD and a micro via.
+    private static double SameSignal(DesignRules rules, CopperItem a, CopperItem b)
+    {
+        if (b.Kind == CopperKind.Smd && a.Kind != CopperKind.Smd)
+            (a, b) = (b, a);
+        if (a.Kind != CopperKind.Smd)
+            return 0;
+        var microVia = rules.Mm("msMicroVia");
+        return b.Kind switch
+        {
+            CopperKind.Smd when a.Element != b.Element => rules.Mm("mdSmdSmd"),
+            CopperKind.Pad when a.Element != b.Element => rules.Mm("mdSmdPad"),
+            CopperKind.Via when !(microVia < rules.Mm("msDrill") && b.Source is Via via && via.Drill < microVia) => rules.Mm("mdSmdVia"),
+            _ => 0,
         };
     }
 
@@ -343,9 +358,12 @@ public static class Drc
                         var drawnB = b.Kind == CopperKind.Drawing;
                         if (drawnA && drawnB)
                             continue;
-                        if (!drawnA && !drawnB && (a.Signal == b.Signal && a.Signal is not null || a.Signal is null && b.Signal is null))
+                        if (!drawnA && !drawnB && a.Signal is null && b.Signal is null)
                             continue;
-                        var d = Required(rules, a.Kind, b.Kind);
+                        var same = !drawnA && !drawnB && a.Signal == b.Signal;
+                        var d = same ? SameSignal(rules, a, b) : Required(rules, a.Kind, b.Kind);
+                        if (d <= 0)
+                            continue;
                         if (Gap(a.Bounds, b.Bounds) >= d)
                             continue;
                         // A large piece (a poured polygon) is cut to the neighbourhood first.
@@ -357,7 +375,8 @@ public static class Drc
                         if (Clipper.Area(overlap) < 1e-7)
                             continue;
                         var at = Centre(overlap);
-                        var touching = Clipper.Area(CopperGeometry.Intersect(a.Shape, b.Shape)) > 1e-7;
+                        // Of one signal, copper touching is joined, not an overlap: only the clearance is measured.
+                        var touching = !same && Clipper.Area(CopperGeometry.Intersect(a.Shape, b.Shape)) > 1e-7;
                         // Package copper is drawn in many pieces: one finding per joined piece and what it meets.
                         // Against drawn copper, a signal's tracks and vias count once, each pad once.
                         var drawn = drawnA || drawnB;
@@ -368,7 +387,7 @@ public static class Drc
                         var pairKey = string.Join("|", new[] { Key(a), Key(b) }.Order()) + $"|{a.Layer}";
                         var shape = touching ? CopperGeometry.Intersect(a.Shape, b.Shape) : overlap;
                         var finding = new DrcIssue(touching ? "Overlap" : "Clearance",
-                            touching ? $"{Cap(a.What)} overlaps {b.What}." : $"{Cap(a.What)} is closer than {d:0.###} mm to {b.What}.", touching ? Centre(shape) : at, a.Layer)
+                            touching ? $"{Cap(a.What)} overlaps {b.What}." : $"{Cap(a.What)} is closer than {d:0.###} mm to {b.What}{(same ? " (same signal)" : "")}.", touching ? Centre(shape) : at, a.Layer)
                         {
                             Outline = Outline(shape),
                         };

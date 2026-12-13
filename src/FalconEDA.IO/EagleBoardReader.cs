@@ -28,8 +28,14 @@ public static class EagleBoardReader
             board.Libraries[Library.Key(read.Name, read.Urn)] = read;
         }
 
-        foreach (var param in element.Element("designrules")?.Elements("param") ?? [])
-            board.Rules.Values[Str(param, "name")] = Str(param, "value");
+        if (element.Element("designrules") is { } designrules)
+        {
+            board.Rules.Name = Str(designrules, "name");
+            foreach (var description in designrules.Elements("description"))
+                board.Rules.Descriptions[Str(description, "language", "en")] = description.Value;
+            foreach (var param in designrules.Elements("param"))
+                board.Rules.Values[Str(param, "name")] = Str(param, "value");
+        }
         foreach (var approved in element.Element("errors")?.Elements("approved") ?? [])
             board.ApprovedErrors.Add(Str(approved, "hash"));
 

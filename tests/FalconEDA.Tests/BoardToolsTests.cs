@@ -438,4 +438,126 @@ public class BoardToolsTests
         Assert.Empty(board.Signals.Single(s => s.Name == "A").Wires);
         Assert.Single(board.Signals.Single(s => s.Name == "T").Wires);
     }
+
+    [Fact]
+    public void Changed_design_rules_are_saved_only_where_they_changed_and_undo_takes_them_back()
+    {
+        var text = Text.Replace("<libraries>", "<designrules name=\"shop\">\n<description language=\"en\">Two layers</description>\n<param name=\"mdWireWire\" value=\"8mil\"/>\n<param name=\"msWidth\" value=\"6mil\"/>\n</designrules>\n<libraries>");
+        var path = Path.Combine(Path.GetTempPath(), $"rules-{Guid.NewGuid():N}.brd");
+        File.WriteAllText(path, text, new UTF8Encoding(false));
+        try
+        {
+            var document = BoardDocument.Load(path);
+            var rules = document.Board.Rules;
+            Assert.Equal(("shop", "Two layers", 8 * 0.0254), (rules.Name, rules.Descriptions["en"], rules.Mm("mdWireWire")));
+            document.Save(path);
+            Assert.Equal(text, File.ReadAllText(path));
+
+            var editor = new BoardEditor(document.Board, 0.1);
+            var changed = rules.Clone();
+            changed.Set("mdWireWire", "0.2mm");
+            changed.Set("mlViaStopLimit", "0.45mm");
+            changed.Name = "shop 2";
+            editor.Edit(() => rules.CopyFrom(changed));
+            Assert.Equal(0.2, rules.Mm("mdWireWire"));
+            document.IsModified = true;
+            document.Save(path);
+            var saved = File.ReadAllText(path);
+            Assert.Contains("<designrules name=\"shop 2\">", saved);
+            Assert.Contains("<param name=\"mdWireWire\" value=\"0.2mm\"/>\n<param name=\"msWidth\" value=\"6mil\"/>\n<param name=\"mlViaStopLimit\" value=\"0.45mm\"/>", saved.Replace("\r", ""));
+
+            editor.Undo();
+            Assert.Equal(("shop", 8 * 0.0254), (rules.Name, rules.Mm("mdWireWire")));
+            document.Save(path);
+            Assert.DoesNotContain("0.2mm", File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(Path.ChangeExtension(path, ".b#1"));
+        }
+    }
+
+    [Fact]
+    public void A_rules_file_is_read_and_written_with_its_description()
+    {
+        var rules = DesignRules.ReadDru("description[en] = <b>Shop</b>\\nfine pitch\nmdWireWire = 0.1mm\nrvPadTop = 0.300000\nbroken line\n", "fine");
+        Assert.Equal(("fine", "<b>Shop</b>\nfine pitch", 0.1, 0.3), (rules.Name, rules.Descriptions["en"], rules.Mm("mdWireWire"), rules.Number("rvPadTop")));
+        var again = DesignRules.ReadDru(rules.ToDru(), "fine");
+        Assert.True(again.SameAs(rules) || again.Values.Count > rules.Values.Count);
+        Assert.Equal(rules.Descriptions["en"], again.Descriptions["en"]);
+        Assert.Equal("0.1mm", again.Get("mdWireWire"));
+        // Rules the file does not give have their defaults, also once written.
+        Assert.Equal(rules.Get("msDrill"), again.Get("msDrill"));
+    }
+
+    [Fact]
+    public void A_pad_listed_twice_in_a_signal_stays_twice_when_the_board_is_saved()
+    {
+        var text = Text.Replace("<contactref element=\"R1\" pad=\"2\"/>", "<contactref element=\"R1\" pad=\"2\"/>\n<contactref element=\"R1\" pad=\"2\"/>");
+        var path = Path.Combine(Path.GetTempPath(), $"twice-{Guid.NewGuid():N}.brd");
+        File.WriteAllText(path, text, new UTF8Encoding(false));
+        try
+        {
+            var document = BoardDocument.Load(path);
+            document.IsModified = true;
+            document.Save(path);
+            var saved = File.ReadAllText(path);
+            Assert.Equal(2, saved.Split("<contactref element=\"R1\" pad=\"2\"/>").Length - 1);
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(Path.ChangeExtension(path, ".b#1"));
+        }
+    }
+
+    [Fact]
+    public void Smds_of_different_signals_are_measured_as_pads_and_the_smd_rules_are_for_one_signal()
+    {
+        // R1's two SMDs (A and B) are 0.8 mm apart.
+        var board = EagleBoardReader.Read(XDocument.Parse(Text), "t");
+        board.Rules.Set("mdPadPad", "1mm");
+        board.Rules.Set("mdSmdSmd", "0mm");
+        Assert.Contains(Drc.Check(board), i => i.Kind == "Clearance" && i.Text.Contains("R1.1") && i.Text.Contains("R1.2"));
+        board.Rules.Set("mdPadPad", "0.5mm");
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind == "Clearance" && i.Text.Contains("R1.1") && i.Text.Contains("R1.2"));
+
+        // A via of A 0.45 mm above A's SMD R1.2: measured by the same-signal SMD to via rule, 0 turning it off.
+        board.Signals.Single(s => s.Name == "A").Vias.Add(new Via { Position = new Point(10.8, 11.2), Drill = 0.3 });
+        board.Rules.Set("mdSmdVia", "0.6mm");
+        Assert.Contains(Drc.Check(board), i => i.Kind == "Clearance" && i.Text.Contains("same signal") && i.Text.Contains("R1.2"));
+        board.Rules.Set("mdSmdVia", "0mm");
+        Assert.DoesNotContain(Drc.Check(board), i => i.Text.Contains("same signal"));
+    }
+
+    [Fact]
+    public void A_library_pad_diameter_counts_on_the_inner_layers_only_when_ticked()
+    {
+        var rules = new DesignRules();
+        var pad = new Pad { Name = "1", Position = new Point(0, 0), Drill = 0.8, Diameter = 2 };
+        // useDiameter 13: outer layers only. The inner ring is 25 % of the drill, at least 10 mil.
+        Assert.Equal(2, rules.PadDiameter(pad, 1), 6);
+        Assert.Equal(0.8 + 2 * 0.254, rules.PadDiameter(pad, 2), 6);
+        rules.Set("useDiameter", "15");
+        Assert.Equal(2, rules.PadDiameter(pad, 2), 6);
+        var via = new Via { Position = new Point(0, 0), Drill = 0.3, Diameter = 1 };
+        Assert.Equal(1, rules.ViaDiameter(via, 16), 6);
+        Assert.Equal(0.3 + 2 * 0.2032, rules.ViaDiameter(via, 2), 6);
+    }
+
+    [Fact]
+    public void The_layer_stack_follows_the_setup_with_its_thicknesses()
+    {
+        var rules = new DesignRules();
+        rules.Set("layerSetup", "[2:1+2*15+16:15]");
+        rules.Set("mtCopper", "0.035mm 0.0152mm 0.0152mm 0.035mm");
+        rules.Set("mtIsolate", "0.2104mm 1.065mm 0.2104mm");
+        var stack = rules.Stack();
+        Assert.Equal([1, 2, 15, 16], stack.Where(s => s.Kind == DesignRules.StackKind.Copper).Select(s => s.Layer));
+        Assert.Equal([DesignRules.StackKind.Prepreg, DesignRules.StackKind.Core, DesignRules.StackKind.Prepreg], stack.Where(s => s.Kind != DesignRules.StackKind.Copper).Select(s => s.Kind));
+        Assert.Equal(1.5862, rules.TotalThickness, 6);
+        rules.SetThickness(stack[3], "1.2mm");
+        Assert.Equal("0.2104mm 1.2mm 0.2104mm", rules.Get("mtIsolate"));
+    }
 }

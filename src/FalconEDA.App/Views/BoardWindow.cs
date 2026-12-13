@@ -363,6 +363,7 @@ public sealed class BoardWindow : Window
             Item("_Pour polygons (RATSNEST)", Pour),
             Item("_Remove the pour", Unpour),
             new Separator(),
+            Item("Design _rules...", async () => await DesignRulesAsync()),
             Item("_DRC (design rule check)...", Drc),
             Item("_CAM processor (Gerber, drill)...", async () => await CamAsync())));
         menu.Items.Add(Top("_View",
@@ -814,6 +815,21 @@ public sealed class BoardWindow : Window
         _editor.IsModified = true;
         _drc?.Show(_lastDrc);
         Draw(fit: false);
+    }
+
+    // The design rules: changed through the undo history, so Undo takes them back; Check runs the DRC with them.
+    private async Task DesignRulesAsync()
+    {
+        if (await new DesignRulesDialog(_document.Board.Rules).ShowDialog<DesignRulesResult?>(this) is not { } result)
+            return;
+        var rules = _document.Board.Rules;
+        if (!rules.SameAs(result.Rules))
+        {
+            _editor.Edit(() => rules.CopyFrom(result.Rules));
+            _message.Text = "Design rules changed." + (_document.Board.Poured.Count > 0 ? " Pour the polygons again (RATSNEST) to use them in the pour." : "");
+        }
+        if (result.Check)
+            Drc();
     }
 
     private async Task CamAsync() => await new CamDialog(_document.Board, _document.Path).ShowDialog(this);

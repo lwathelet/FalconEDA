@@ -158,7 +158,7 @@ public static class CopperGeometry
                     var d = board.Rules.ViaDiameter(via, layer);
                     items.Add(new CopperItem(CopperKind.Via, signal, layer, ViaShape(via, d), via.Position, $"via of {signal.Name}")
                     {
-                        Thermals = board.Rules.Number("slThermalsForVias") != 0, Size = d,
+                        Thermals = board.Rules.Number("slThermalsForVias") != 0, Size = d, Source = via,
                     });
                 }
             }
