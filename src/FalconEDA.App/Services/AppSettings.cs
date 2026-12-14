@@ -14,6 +14,9 @@ public sealed class AppSettings
     /// <summary>Folders with library files (.lbr). Only local folders: FalconEDA has no cloud libraries.</summary>
     public List<string> LibraryFolders { get; set; } = new() { @"C:\Wattlet\R&D\eagle\lbr" };
 
+    /// <summary>How the editors behave and what they show (Options, Settings).</summary>
+    public FalconEDA.Commands.EditorOptions Editor { get; set; } = new();
+
     /// <summary>The last print settings (File, Print).</summary>
     public PrintOptions Print { get; set; } = new();
 

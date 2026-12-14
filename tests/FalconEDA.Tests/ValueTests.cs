@@ -77,6 +77,8 @@ public sealed class ValueTests : IDisposable
 
     public ValueTests()
     {
+        // The test library's resistor has no pads connected; checking that is AddTests' business.
+        _editor.Options.CheckConnects = false;
         _libraryFile = Path.Combine(_folder, "vals.lbr");
         // Saved once the way Eagle writes libraries, so the test sees only what adding a value changes.
         using (var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(LibraryXml)))

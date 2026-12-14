@@ -417,7 +417,7 @@ public sealed class BoardSplitTool : ITool
     {
         if (_corner is not null)
         {
-            _editor.Commit(_before!);
+            _editor.Commit(_before!, optimize: true);
             _corner = null;
             return;
         }

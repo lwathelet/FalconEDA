@@ -132,6 +132,7 @@ public partial class MainViewModel : ViewModelBase
 
     public MainViewModel()
     {
+        Editor.Options = Settings.Editor;
         Editor.Changed += OnEditorChanged;
         Editor.SaveRequested += OnSaveRequested;
         Editor.LibraryProvider = Libraries;
@@ -312,7 +313,7 @@ public partial class MainViewModel : ViewModelBase
         }
         catch (Exception ex) when (ex is FormatException or CommandException)
         {
-            Status = "Error: " + ex.Message;
+            Fail(ex.Message);
         }
     }
 
@@ -389,8 +390,15 @@ public partial class MainViewModel : ViewModelBase
         }
         catch (Exception ex) when (ex is FormatException or CommandException)
         {
-            Status = "Error: " + ex.Message;
+            Fail(ex.Message);
         }
+    }
+
+    /// <summary>A command failed: why, in the status line, with a beep if set so.</summary>
+    public void Fail(string message)
+    {
+        Status = "Error: " + message;
+        Services.Sounds.Failed(Settings.Editor);
     }
 
     private void OnEditorChanged()

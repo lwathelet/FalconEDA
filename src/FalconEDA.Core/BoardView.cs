@@ -23,7 +23,9 @@ public static class BoardView
 
     /// <param name="keepMirror">Texts of bottom parts keep their mirroring (for manufacturing files); on screen they read normally.</param>
     /// <param name="signals">Draw the signals' tracks, vias and polygons and the pad labels (off: packages and the board's drawing only).</param>
-    public static Graphics Build(Board board, IReadOnlyList<Airwire>? airwires = null, bool keepMirror = false, bool signals = true)
+    /// <param name="marks">Which of the on-screen marks to draw: names in pads and tracks, via spans, drilled holes.</param>
+    public static Graphics Build(Board board, IReadOnlyList<Airwire>? airwires = null, bool keepMirror = false, bool signals = true,
+        BoardMarks marks = BoardMarks.All)
     {
         var g = new Graphics();
         Add(g, board.Plain, Transform.Identity, l => l, null, keepMirror);
@@ -39,6 +41,8 @@ public static class BoardView
                 continue;
             var drawing = Package.Draw(package.Graphics, package.Pads, package.Smds, package.Holes, names: false,
                 pad => board.Rules.PadDiameter(pad, element.IsBottom ? 16 : 1));
+            if (!marks.HasFlag(BoardMarks.Drills))
+                drawing.Circles.RemoveAll(c => c.Layer == Package.DrillLayer);
             Func<int, int> layer = element.IsBottom ? Board.Flip : l => l;
             // Unsmashed, the package's >NAME and >VALUE show the element's; smashed, its own placed texts do.
             Add(g, drawing, element.Transform, layer, keepMirror: keepMirror, text: text => element.Smashed && text.StartsWith('>') ? null : text switch
@@ -76,17 +80,19 @@ public static class BoardView
                     g.Circles.Add(new Circle { Center = via.Position, Radius = board.Rules.ViaDiameter(via, 1) / 2, Layer = ViasLayer });
                 else
                     g.Polygons.Add(new Polygon { Vertices = CopperGeometry.ViaShape(via, board.Rules.ViaDiameter(via, 1))[0].Select(CopperGeometry.P).ToList(), Layer = ViasLayer });
-                g.Circles.Add(new Circle { Center = via.Position, Radius = via.Drill / 2, Layer = Package.DrillLayer });
-                g.Texts.Add(new Text
-                {
-                    Value = $"{via.From}-{via.To}",
-                    Position = via.Position,
-                    Size = via.Drill * 0.38,
-                    Layer = Package.ViaTextLayer,
-                    Align = new Align(HAlign.Center, VAlign.Center),
-                    Font = "vector",
-                    Ratio = 12,
-                });
+                if (marks.HasFlag(BoardMarks.Drills))
+                    g.Circles.Add(new Circle { Center = via.Position, Radius = via.Drill / 2, Layer = Package.DrillLayer });
+                if (marks.HasFlag(BoardMarks.ViaSpans))
+                    g.Texts.Add(new Text
+                    {
+                        Value = $"{via.From}-{via.To}",
+                        Position = via.Position,
+                        Size = via.Drill * 0.38,
+                        Layer = Package.ViaTextLayer,
+                        Align = new Align(HAlign.Center, VAlign.Center),
+                        Font = "vector",
+                        Ratio = 12,
+                    });
             }
             // A polygon is shown by its outline, dashed, as Eagle shows one not poured yet.
             foreach (var polygon in signal.Polygons)
@@ -112,7 +118,7 @@ public static class BoardView
         }
 
         if (signals)
-            AddLabels(g, board);
+            AddLabels(g, board, marks);
 
         foreach (var airwire in airwires ?? [])
             g.Wires.Add(new Wire { From = airwire.From, To = airwire.To, Width = 0, Layer = UnroutedLayer });
@@ -121,8 +127,9 @@ public static class BoardView
 
     // As Eagle writes them when zoomed in: in each pad its name and, below it, its signal; along each straight
     // track its signal. The canvas leaves out what would be too small to read.
-    private static void AddLabels(Graphics g, Board board)
+    private static void AddLabels(Graphics g, Board board, BoardMarks marks)
     {
+        var (names, signalNames) = (marks.HasFlag(BoardMarks.PadNames), marks.HasFlag(BoardMarks.PadSignals));
         var signalOf = new Dictionary<(string, string), string>();
         foreach (var signal in board.Signals)
         {
@@ -130,7 +137,7 @@ public static class BoardView
                 signalOf[contact] = signal.Name;
         }
         var centred = new Align(HAlign.Center, VAlign.Center);
-        foreach (var element in board.Elements.Values)
+        foreach (var element in board.Elements.Values.Where(_ => names || signalNames))
         {
             if (board.PackageOf(element) is not { } package)
                 continue;
@@ -154,9 +161,10 @@ public static class BoardView
         // A pad's name and, under it, its signal: written along the pad's long side and sized so both fit in it.
         void Label(string element, string pad, Point at, double length, double width, double angle, int layer)
         {
-            var hasSignal = signalOf.TryGetValue((element, pad), out var name);
-            var lines = hasSignal ? 2 : 1;
-            var longest = Math.Max(pad.Length, hasSignal ? name!.Length : 0);
+            string? name = null;
+            var hasSignal = signalNames && signalOf.TryGetValue((element, pad), out name);
+            var lines = hasSignal && names ? 2 : 1;
+            var longest = Math.Max(names ? pad.Length : 0, hasSignal ? name!.Length : 0);
             var size = Math.Min(Math.Min(width / (1.35 * lines), length * 0.9 / (0.75 * Math.Max(1, longest))), 1.2);
             // Read from left to right, or from the bottom up.
             angle = GeometryMath.NormalizeAngle(angle);
@@ -165,12 +173,13 @@ public static class BoardView
             var normal = Point.Direction(angle + 90) * (size * 0.65);
             var rotation = new Rotation(angle);
             var labelLayer = PadLabelLayer(layer);
-            g.Texts.Add(new Text { Value = pad, Position = hasSignal ? at + normal : at, Size = size, Layer = labelLayer, Align = centred, Rotation = rotation });
+            if (names)
+                g.Texts.Add(new Text { Value = pad, Position = hasSignal ? at + normal : at, Size = size, Layer = labelLayer, Align = centred, Rotation = rotation });
             if (hasSignal)
-                g.Texts.Add(new Text { Value = name!, Position = at - normal, Size = size, Layer = labelLayer, Align = centred, Rotation = rotation });
+                g.Texts.Add(new Text { Value = name!, Position = names ? at - normal : at, Size = size, Layer = labelLayer, Align = centred, Rotation = rotation });
         }
 
-        foreach (var signal in board.Signals)
+        foreach (var signal in marks.HasFlag(BoardMarks.TrackSignals) ? board.Signals : [])
         {
             foreach (var wire in signal.Wires.Where(w => w.Layer is >= 1 and <= 16 && w.Curve == 0 && w.Width > 0))
             {
@@ -342,4 +351,22 @@ public static class Ratsnest
         }
         return airwires;
     }
+}
+
+/// <summary>The marks a board shows on screen besides its copper and drawing.</summary>
+[Flags]
+public enum BoardMarks
+{
+    None = 0,
+    /// <summary>Each pad's name written in it.</summary>
+    PadNames = 1,
+    /// <summary>Each pad's signal written in it.</summary>
+    PadSignals = 2,
+    /// <summary>The signal's name along its tracks.</summary>
+    TrackSignals = 4,
+    /// <summary>The layers a via joins, written in it.</summary>
+    ViaSpans = 8,
+    /// <summary>The drilled holes of pads and vias.</summary>
+    Drills = 16,
+    All = PadNames | PadSignals | TrackSignals | ViaSpans | Drills,
 }

@@ -77,7 +77,7 @@ public sealed class PolylineTool : ITool
         _last = p;
 
         // Like Eagle, a net ends by itself when it lands on another net or on a pin.
-        if (_endOnNet && _wires.Count > 0 && (_editor.Sheet.Nets.Any(n => n.Touches(p)) || _editor.Sheet.PinsAt(p).Any()))
+        if (_endOnNet && _editor.Options.AutoEndNet && _wires.Count > 0 && (_editor.Sheet.Nets.Any(n => n.Touches(p)) || _editor.Sheet.PinsAt(p).Any()))
             Finish();
 
         _editor.NotifyChanged();

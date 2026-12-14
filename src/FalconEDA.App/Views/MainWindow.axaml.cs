@@ -28,6 +28,8 @@ public partial class MainWindow : Window
 
         // As in Eagle, the keyboard always goes to the command line, even after clicking in the drawing.
         Opened += (_, _) => CommandBox.Focus();
+        SettingsDialog.Applied += EditorView.InvalidateVisual;
+        Closed += (_, _) => SettingsDialog.Applied -= EditorView.InvalidateVisual;
         Activated += (_, _) => CommandBox.Focus();
         EditorView.PointerReleased += (_, _) => Dispatcher.UIThread.Post(() => CommandBox.Focus());
 
@@ -38,6 +40,7 @@ public partial class MainWindow : Window
         {
             if (ViewModel is { } vm)
             {
+                EditorView.Options = vm.Settings.Editor;
                 vm.SaveAsRequested += async () => await SaveAsAsync();
                 vm.Editor.AddDialogRequested += async filter => await ChoosePartAsync(filter);
                 vm.Editor.InfoRequested += async info =>
@@ -58,7 +61,7 @@ public partial class MainWindow : Window
                         }
                         catch (CommandException ex)
                         {
-                            vm.Status = "Error: " + ex.Message;
+                            vm.Fail(ex.Message);
                         }
                     }
                     CommandBox.Focus();
@@ -75,7 +78,7 @@ public partial class MainWindow : Window
                         }
                         catch (CommandException ex)
                         {
-                            vm.Status = "Error: " + ex.Message;
+                            vm.Fail(ex.Message);
                         }
                     }
                     CommandBox.Focus();
@@ -112,7 +115,7 @@ public partial class MainWindow : Window
                         }
                         catch (CommandException ex)
                         {
-                            vm.Status = "Error: " + ex.Message;
+                            vm.Fail(ex.Message);
                         }
                     }
                     CommandBox.Focus();
@@ -396,7 +399,7 @@ public partial class MainWindow : Window
         }
         try
         {
-            var window = new BoardWindow(FalconEDA.IO.BoardDocument.Load(path));
+            var window = new BoardWindow(FalconEDA.IO.BoardDocument.Load(path), ViewModel?.Settings);
             window.SchematicRequested += () => SwitchToSchematicAsync(path);
             window.Closed += (_, _) => _boards.Remove(path);
             window.Saved += () => SaveSchematicOf(window);
@@ -658,7 +661,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is CommandException or ArgumentException or System.IO.IOException)
         {
-            vm.Status = "Error: " + ex.Message;
+            vm.Fail(ex.Message);
             CommandBox.Focus();
             return;
         }
@@ -728,6 +731,14 @@ public partial class MainWindow : Window
 
     /// <summary>Text for the command line: in quotes when it has spaces or quotes are needed.</summary>
     private static string Quote(string text) => text.Length > 0 && !text.Any(char.IsWhiteSpace) && !text.Contains(';') ? text : $"'{text}'";
+
+    private async void OnSettings(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } vm)
+            return;
+        await SettingsDialog.ShowAsync(this, vm.Settings.Editor, vm.Settings);
+        CommandBox.Focus();
+    }
 
     private async void OnLibraryFolders(object? sender, RoutedEventArgs e)
     {

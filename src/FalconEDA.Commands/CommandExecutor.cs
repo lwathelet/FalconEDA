@@ -163,15 +163,35 @@ public static partial class CommandExecutor
         void CommitPoints(IReadOnlyList<Point> p)
         {
             editor.Checkpoint();
-            editor.Sheet.AddNet(p, name: name);
+            var dots = AutoJunctions(editor, p[0], p[^1]);
+            SetJunctions(editor.Sheet.AddNet(p, name: name), dots);
         }
         void Commit(IReadOnlyList<Wire> wires)
         {
             editor.Checkpoint();
-            editor.Sheet.AddNet(wires, name, editor.NetClass);
+            var dots = AutoJunctions(editor, wires[0].From, wires[^1].To);
+            SetJunctions(editor.Sheet.AddNet(wires, name, editor.NetClass), dots);
         }
         var tool = new PolylineTool(editor, "NET", Sheet.NetLayer, Sheet.DefaultNetWidth, Commit, endOnNet: true);
         return Polyline(editor, points, CommitPoints, tool);
+    }
+
+    // Auto junction: where a new net ends on a point that has two or more net wires or pins already (a wire
+    // passing through counts as two), a dot is set.
+    private static List<Point> AutoJunctions(Editor editor, params Point[] ends)
+    {
+        if (!editor.Options.AutoJunction)
+            return [];
+        int Count(Point p) => editor.Sheet.Nets.SelectMany(n => n.Wires).Sum(w =>
+            GeometryMath.SamePoint(w.From, p) || GeometryMath.SamePoint(w.To, p) ? 1 : w.DistanceTo(p) < GeometryMath.Epsilon ? 2 : 0)
+            + editor.Sheet.PinsAt(p).Count();
+        return ends.Where(p => Count(p) >= 2).ToList();
+    }
+
+    private static void SetJunctions(Net net, List<Point> dots)
+    {
+        foreach (var dot in dots.Where(d => !net.Junctions.Any(j => GeometryMath.SamePoint(j, d))))
+            net.Junctions.Add(dot);
     }
 
     private static string Wire(Editor editor, Command command)

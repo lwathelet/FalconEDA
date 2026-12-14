@@ -362,17 +362,29 @@ public sealed class RuleIllustration : Control
                 Track(20, 95, 180, 95, 12);
                 Label(100, 175, "copper in a restrict area");
                 break;
-            case "checkStop":
-                Smd(70, 60, 130, 130);
-                Label(100, 165, "SMD without a mask opening");
-                break;
-            case "checkValues" or "checkNames":
-                _g.DrawRectangle(null, new Pen(Grey, 3), new Rect(55, 70, 90, 50));
-                Smd(40, 82, 62, 108);
-                Smd(138, 82, 160, 108);
-                Label(100, 58, rule == "checkNames" ? "R1" : "", size: 16);
-                Label(100, 140, rule == "checkValues" ? "10k" : "", size: 16);
-                Label(100, 178, rule == "checkNames" ? "part names given" : "part values given");
+            // Silkscreen over a solder mask opening: an outline (place), a name or a value printed across an SMD.
+            case "checkStop" or "checkNames" or "checkValues":
+                _g.DrawRectangle(Mask, MaskEdge, new Rect(32, 62, 52, 66));
+                Smd(40, 70, 76, 120);
+                _g.DrawRectangle(Mask, MaskEdge, new Rect(116, 62, 52, 66));
+                Smd(124, 70, 160, 120);
+                if (rule == "checkStop")
+                {
+                    _g.DrawRectangle(null, new Pen(Grey, 4), new Rect(66, 52, 68, 86));
+                    Marker(66, 95);
+                    Marker(134, 95);
+                }
+                else
+                {
+                    Label(64, 50, rule == "checkNames" ? "R12" : "4k7", size: 30, brush: Grey);
+                    Marker(56, 72);
+                }
+                Label(100, 165, rule switch
+                {
+                    "checkStop" => "silkscreen on a mask opening",
+                    "checkNames" => "a part name on a mask opening",
+                    _ => "a part value on a mask opening",
+                });
                 break;
             case "checkWireStubs":
                 Smd(25, 80, 60, 110);
@@ -385,13 +397,6 @@ public sealed class RuleIllustration : Control
                 Hatched(Poly((40, 45), (160, 45), (160, 145), (40, 145)), Copper);
                 _g.DrawGeometry(null, new Pen(Copper, 10), Poly((40, 45), (160, 45), (160, 145), (40, 145)));
                 Label(100, 175, "polygon outline width");
-                break;
-            case "maxErrors":
-                for (var i = 0; i < 5; i++)
-                {
-                    Marker(40, 45 + i * 25);
-                    _g.DrawLine(new Pen(Grey, 3), new Point(60, 45 + i * 25), new Point(165, 45 + i * 25));
-                }
                 break;
             case "dpMaxLengthDifference":
                 Track(25, 80, 175, 80, 10);

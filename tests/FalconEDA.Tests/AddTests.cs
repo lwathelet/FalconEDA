@@ -143,8 +143,22 @@ public sealed class AddTests : IDisposable
     }
 
     [Fact]
+    public void Add_refuses_a_part_whose_pins_lack_pads_unless_that_check_is_off()
+    {
+        var ex = Assert.Throws<CommandException>(() => Run("ADD LM358D@testlib;"));
+        Assert.Contains("B.OUT", ex.Message);
+        Assert.Empty(_editor.Schematic.Parts);
+
+        _editor.Options.CheckConnects = false;
+        Run("ADD LM358D@testlib;");
+        Assert.IsType<AddTool>(_editor.Tool);
+    }
+
+    [Fact]
     public void Gates_are_placed_one_after_another_then_the_next_part_follows()
     {
+        // Gate B's pin has no pad in the test library.
+        _editor.Options.CheckConnects = false;
         Run("ADD LM358D@testlib;");
         var tool = Assert.IsType<AddTool>(_editor.Tool);
 

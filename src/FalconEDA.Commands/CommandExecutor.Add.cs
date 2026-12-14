@@ -55,6 +55,8 @@ public static partial class CommandExecutor
         }
 
         var (library, deviceSet, device, technology) = FindDevice(editor, spec);
+        if (editor.Options.CheckConnects)
+            CheckConnects(library, deviceSet, device);
         ValueOption? option = null;
         if (value is not null)
         {
@@ -79,6 +81,22 @@ public static partial class CommandExecutor
     };
 
     /// <summary>The library, device set and device ADD means by R-EU_R0402@rcl; public so the app can show the value list first.</summary>
+    /// <summary>Check connects: a device with a package must give every pin of its gates a pad.</summary>
+    private static void CheckConnects(Library library, DeviceSet deviceSet, string device)
+    {
+        var d = deviceSet.Devices[device];
+        if (d.Package.Length == 0)
+            return;
+        var loose = deviceSet.Gates.Values
+            .SelectMany(g => library.Symbols.TryGetValue(g.Symbol, out var symbol) ? symbol.Pins.Select(p => (Gate: g.Name, Pin: p.Name)) : [])
+            .Where(k => !d.Connects.ContainsKey(k))
+            .ToList();
+        if (loose.Count > 0)
+            throw new CommandException($"ADD: {deviceSet.Name}{device} has {loose.Count} pin(s) without a pad in {d.Package}, "
+                + $"e.g. {(deviceSet.Gates.Count > 1 ? loose[0].Gate + "." : "")}{loose[0].Pin}. Connect them in the library, "
+                + "or untick \"Check pins have pads\" in Options, Settings.");
+    }
+
     public static (Library Library, DeviceSet DeviceSet, string Device, string Technology) FindDevice(Editor editor, string spec)
     {
         var at = spec.LastIndexOf('@');

@@ -95,6 +95,9 @@ public sealed class EditorCanvas : Control
     /// </summary>
     public bool PrintMode { get; init; }
 
+    /// <summary>The user's settings for the screen: the smallest text drawn and the closest grid lines.</summary>
+    public EditorOptions? Options { get; set; }
+
     /// <summary>The sheet drawn when printing (0-based).</summary>
     public int PrintSheet { get; init; }
 
@@ -525,7 +528,8 @@ public sealed class EditorCanvas : Control
     private void DrawGrid(DrawingContext context, Editor editor)
     {
         var step = editor.Grid.SizeMm;
-        while (step * _scale < 10)
+        var closest = Math.Max(2, Options?.MinGridPixels ?? 10);
+        while (step * _scale < closest)
             step *= 2;
 
         var topLeft = ToWorld(new Point(0, 0));
@@ -718,7 +722,7 @@ public sealed class EditorCanvas : Control
         // Matched to Eagle's screen: a capital letter is about 0.74 of the text size high and a character about
         // 0.68 of it wide on average. A font size of 1.15 × the text size gives both, so long pin names fit as in Eagle.
         var size = text.Size * _scale;
-        if (size < 3 || string.IsNullOrEmpty(text.Value))
+        if (size < (Options?.MinTextPixels ?? 3) || string.IsNullOrEmpty(text.Value))
             return;
         var capHeight = size * 0.74;
 

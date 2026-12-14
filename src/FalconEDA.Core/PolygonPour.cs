@@ -152,11 +152,20 @@ public static class PolygonPour
     private static PathsD RestrictAreas(Board board, int layer)
     {
         var restrict = layer == 1 ? 41 : layer == 16 ? 42 : 0;
-        if (restrict == 0)
-            return [];
-        var areas = new PathsD();
-        void Collect(Graphics graphics, Transform transform, Func<int, int> flip)
+        var areas = restrict == 0 ? [] : RestrictShapes(board, restrict);
+        return areas.Count == 0 ? [] : CopperGeometry.Union(new PathsD(areas.SelectMany(a => a.Area)));
+    }
+
+    /// <summary>
+    /// The areas drawn on a restrict layer (41 tRestrict, 42 bRestrict, 43 vRestrict), by whom: each part's (its own
+    /// bottom side's when it is on the bottom) and the board's (no owner).
+    /// </summary>
+    public static List<(string? Owner, PathsD Area, RectD Bounds)> RestrictShapes(Board board, int restrict)
+    {
+        var result = new List<(string?, PathsD, RectD)>();
+        void Collect(string? owner, Graphics graphics, Transform transform, Func<int, int> flip)
         {
+            var areas = new PathsD();
             foreach (var p in graphics.Polygons.Where(p => flip(p.Layer) == restrict && p.Vertices.Count >= 3))
                 areas.AddRange(CopperGeometry.Inflate(CopperGeometry.Solid(p.Vertices.Select(transform.Apply)), p.Width / 2));
             foreach (var r in graphics.Rectangles.Where(r => flip(r.Layer) == restrict))
@@ -165,14 +174,18 @@ public static class PolygonPour
                 areas.AddRange(CopperGeometry.Circle(transform.Apply(c.Center), c.Radius + c.Width / 2));
             foreach (var w in graphics.Wires.Where(w => flip(w.Layer) == restrict))
                 areas.AddRange(CopperGeometry.Stroke(CopperGeometry.WirePoints(w).Select(transform.Apply).ToList(), w.Width));
+            if (areas.Count == 0)
+                return;
+            var union = CopperGeometry.Union(areas);
+            result.Add((owner, union, Clipper.GetBounds(union)));
         }
-        Collect(board.Plain, Transform.Identity, l => l);
+        Collect(null, board.Plain, Transform.Identity, l => l);
         foreach (var element in board.Elements.Values)
         {
             if (board.PackageOf(element) is { } package)
-                Collect(package.Graphics, element.Transform, element.IsBottom ? Board.Flip : l => l);
+                Collect(element.Name, package.Graphics, element.Transform, element.IsBottom ? Board.Flip : l => l);
         }
-        return areas.Count == 0 ? [] : CopperGeometry.Union(areas);
+        return result;
     }
 
     private static bool Near(RectD a, RectD b, double margin) =>

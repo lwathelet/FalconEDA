@@ -17,6 +17,9 @@ public sealed class Editor
     public Sheet Sheet => Schematic.Sheets[SheetIndex];
 
     public GridSettings Grid { get; } = new();
+
+    /// <summary>The user's settings: auto end, auto junction, optimizing, check connects.</summary>
+    public EditorOptions Options { get; set; } = new();
     public int ActiveLayer { get; set; } = Sheet.NetLayer;
 
     /// <summary>How NET and WIRE bend between clicks; the right mouse button steps through the bends.</summary>
@@ -244,6 +247,30 @@ public sealed class Editor
     {
         _undo.Push(Capture(allSheets ? Enumerable.Range(0, Schematic.Sheets.Count) : [SheetIndex]));
         _redo.Clear();
+    }
+
+    /// <summary>
+    /// Optimizing (after MOVE and SPLIT): net wires, bus wires and lines changed since the last
+    /// <see cref="Checkpoint"/> are joined where two of them lie in one line with nothing else there.
+    /// </summary>
+    public void JoinWires()
+    {
+        if (!Options.Optimize || _undo.Count == 0 || _undo.Peek().Sheets.FirstOrDefault(s => s.Sheet == SheetIndex).Snapshot is not { } before)
+            return;
+        var sheet = Sheet;
+        foreach (var (nets, was) in new[] { (sheet.Nets, before.Nets), (sheet.Busses, before.Busses) })
+        {
+            foreach (var net in nets)
+            {
+                var points = WireJoin.ChangedEnds(net.Wires, was.Where(n => n.Name == net.Name).SelectMany(n => n.Wires));
+                if (points.Count > 0)
+                    WireJoin.Join(net.Wires, points, (p, _) => net.Junctions.Any(j => GeometryMath.SamePoint(j, p))
+                        || net.Labels.Any(l => GeometryMath.SamePoint(l.Position, p)) || sheet.PinsAt(p).Any());
+            }
+        }
+        var lines = WireJoin.ChangedEnds(sheet.Wires, before.Wires);
+        if (lines.Count > 0)
+            WireJoin.Join(sheet.Wires, lines, (p, _) => sheet.PinsAt(p).Any());
     }
 
     /// <summary>Throws away the changes since the last <see cref="Checkpoint"/>, e.g. when a move is cancelled.</summary>

@@ -733,12 +733,7 @@ public static class EagleSchematicWriter
             }
 
             foreach (var segment in segments.Where(s => s.Wires.Count > 0))
-            {
-                var probe = new Net { Name = net.Name };
-                probe.Wires.AddRange(segment.Wires);
-                segment.Junctions.AddRange(net.Junctions.Where(segment.Touches).Concat(probe.FindJunctions())
-                    .DistinctBy(p => (Math.Round(p.X, 4), Math.Round(p.Y, 4))));
-            }
+                segment.Junctions.AddRange(net.Junctions.Where(segment.Touches).DistinctBy(p => (Math.Round(p.X, 4), Math.Round(p.Y, 4))));
         }
 
         foreach (var label in net.Labels)

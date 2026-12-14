@@ -1,3 +1,4 @@
+using Clipper2Lib;
 using System.Text;
 using System.Xml.Linq;
 using FalconEDA.Commands;
@@ -39,6 +40,30 @@ public class BoardToolsTests
         Near(new Point(19, 23), top[2].From);
         editor.Undo();
         Assert.Equal(2, B(board).Wires.Count(w => w.Layer == 1));
+    }
+
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 3)]
+    public void A_split_corner_put_back_into_line_joins_the_track_again_when_optimizing(bool optimize, int tracks)
+    {
+        var (board, editor) = Open();
+        editor.Options.Optimize = optimize;
+        var original = B(board).Wires.Single(w => w.Layer == 1 && w.From.Y == 20 && w.To.Y == 20);
+        editor.StartSplit();
+        editor.Tool!.Click(new Point(19, 20), 0.2, 1);
+        editor.Tool.Move(new Point(19, 23));
+        editor.Tool.Move(new Point(19, 20));
+        editor.Tool.Click(new Point(19, 20), 0.2, 1);
+        var top = B(board).Wires.Where(w => w.Layer == 1).ToList();
+        Assert.Equal(tracks, top.Count);
+        if (optimize)
+        {
+            // The track read from the file is kept, as it was.
+            Assert.Contains(original, top);
+            Near(new Point(9.2, 20), original.From);
+            Near(new Point(29.2, 20), original.To);
+        }
     }
 
     [Fact]
@@ -337,6 +362,84 @@ public class BoardToolsTests
         return (board, new BoardEditor(board, 0.1) { Bend = WireBend.Direct });
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 3)]
+    public void Route_pieces_laid_in_one_line_become_one_track_when_optimizing(bool optimize, int tracks)
+    {
+        var (board, editor) = Crossing();
+        editor.Options.Optimize = optimize;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Click(new Point(13, 10), 0.2, 1);
+        editor.Tool.Click(new Point(16, 10), 0.2, 1);
+        editor.Tool.Click(new Point(18, 10), 0.2, 1);
+        var a = board.Signals.Single(s => s.Name == "A");
+        Assert.Equal(tracks, a.Wires.Count);
+        Near(new Point(18, 10), a.Wires.Single(w => w.To.X > 17.9).To);
+    }
+
+    [Fact]
+    public void Auto_route_width_takes_the_net_class_width_and_drill_when_a_route_starts()
+    {
+        var (board, editor) = Crossing();
+        board.NetClasses.Add(new NetClass(1, "power", Width: 0.5, Drill: 0.8));
+        board.Signals.Single(s => s.Name == "A").Class = 1;
+        editor.Width = 0.2;
+        editor.Drill = 0.3;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        Assert.Equal((0.2, 0.3), (editor.Width, editor.Drill));
+        editor.Tool.Cancel();
+
+        var shown = 0;
+        editor.SizesChanged += () => shown++;
+        editor.Options.AutoRouteWidth = true;
+        editor.Tool.Click(new Point(10.8, 10), 0.2, 1);
+        Assert.Equal((0.5, 0.8), (editor.Width, editor.Drill));
+        Assert.Equal(1, shown);
+        editor.Tool.Click(new Point(14, 10), 0.2, 1);
+        Assert.All(board.Signals.Single(s => s.Name == "A").Wires, w => Assert.Equal(0.5, w.Width));
+    }
+
+    [Theory]
+    [InlineData(0.508, true)]
+    [InlineData(0.2, false)]
+    public void Route_starts_on_a_pad_within_the_snap_distance(double snap, bool starts)
+    {
+        var (_, editor) = Crossing();
+        editor.Options.SnapLength = snap;
+        editor.StartRoute();
+        // The SMD at (10.8 10) reaches 0.4 mm: the click is 0.45 mm away.
+        editor.Tool!.Click(new Point(10.8, 10.45), 0.01, 1);
+        editor.Tool.Move(new Point(14, 10));
+        Assert.Equal(starts, editor.Tool.Preview.Count > 0);
+    }
+
+    [Fact]
+    public void The_board_marks_shown_follow_the_settings()
+    {
+        var (board, _) = Open();
+        static List<string> Labels(Graphics g) => g.Texts.Where(t => t.Layer <= -100).Select(t => t.Value).ToList();
+
+        var all = BoardView.Build(board);
+        Assert.Contains("B", Labels(all));
+        Assert.Contains("1", Labels(all));
+        Assert.Contains(all.Circles, c => c.Layer == Package.DrillLayer);
+        Assert.Contains(all.Texts, t => t.Layer == Package.ViaTextLayer);
+
+        var names = BoardView.Build(board, marks: BoardMarks.PadNames);
+        Assert.Contains("1", Labels(names));
+        Assert.DoesNotContain("B", Labels(names));
+
+        var none = BoardView.Build(board, marks: BoardMarks.None);
+        Assert.Empty(Labels(none));
+        Assert.DoesNotContain(none.Circles, c => c.Layer == Package.DrillLayer);
+        Assert.DoesNotContain(none.Texts, t => t.Layer == Package.ViaTextLayer);
+        // The copper itself is all there.
+        Assert.Equal(all.Wires.Count, none.Wires.Count);
+    }
+
     [Fact]
     public void Walking_around_finds_a_way_past_another_signal_with_its_clearance()
     {
@@ -559,5 +662,102 @@ public class BoardToolsTests
         Assert.Equal(1.5862, rules.TotalThickness, 6);
         rules.SetThickness(stack[3], "1.2mm");
         Assert.Equal("0.2104mm 1.2mm 0.2104mm", rules.Get("mtIsolate"));
+    }
+
+    // Letters as a plain box: 0.7 of the size wide each, as high as the size.
+    private sealed class BoxLetters : ITextOutliner
+    {
+        public PathsD Outline(Text text) =>
+        [
+            [new PointD(text.Position.X, text.Position.Y), new PointD(text.Position.X + 0.7 * text.Size * text.Value.Length, text.Position.Y),
+             new PointD(text.Position.X + 0.7 * text.Size * text.Value.Length, text.Position.Y + text.Size), new PointD(text.Position.X, text.Position.Y + text.Size)],
+        ];
+    }
+
+    private static Board MiscBoard() => EagleBoardReader.Read(XDocument.Parse(Text
+        .Replace("<wire x1=\"0\" y1=\"0\" x2=\"50\" y2=\"0\" width=\"0\" layer=\"20\"/>",
+            "<wire x1=\"0\" y1=\"0\" x2=\"50\" y2=\"0\" width=\"0\" layer=\"20\"/>" +
+            "<rectangle x1=\"17\" y1=\"19\" x2=\"19\" y2=\"21\" layer=\"41\"/>" +
+            "<text x=\"40\" y=\"5\" size=\"1.5\" layer=\"1\">COPPER</text><text x=\"40\" y=\"10\" size=\"1.5\" layer=\"16\" font=\"vector\">FINE</text>" +
+            "<wire x1=\"9\" y1=\"9\" x2=\"9\" y2=\"11\" width=\"0.1\" layer=\"21\"/>" +
+            "<text x=\"10.6\" y=\"9.8\" size=\"0.5\" layer=\"25\">N</text>")
+        .Replace("<package name=\"R0603\">", "<package name=\"R0603\"><rectangle x1=\"-1.3\" y1=\"-0.5\" x2=\"1.3\" y2=\"0.5\" layer=\"41\"/>")), "t");
+
+    [Fact]
+    public void Tracks_off_45_degrees_are_reported_when_asked()
+    {
+        var board = MiscBoard();
+        board.Signals.Single(s => s.Name == "B").Wires.Add(new Wire { From = new Point(9.2, 20), To = new Point(12.2, 21), Width = 0.2, Layer = 1 });
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind == "Angle");
+        board.Rules.Set("checkAngle", "1");
+        var angle = Assert.Single(Drc.Check(board), i => i.Kind == "Angle");
+        Assert.Contains("18.4", angle.Text.Replace(',', '.'));
+    }
+
+    [Fact]
+    public void A_track_end_joining_nothing_is_a_stub_and_one_ending_on_a_track_or_via_is_not()
+    {
+        var board = MiscBoard();
+        var b = board.Signals.Single(s => s.Name == "B");
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind == "Wire stub");
+        // A branch from the middle of a track to nowhere: its far end is the stub.
+        b.Wires.Add(new Wire { From = new Point(15, 20), To = new Point(15, 25), Width = 0.2, Layer = 1 });
+        var stub = Assert.Single(Drc.Check(board), i => i.Kind == "Wire stub");
+        Assert.Equal((15, 25), (stub.At.X, stub.At.Y));
+        b.Vias.Add(new Via { Position = new Point(15, 25), Drill = 0.3 });
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind == "Wire stub");
+        board.Rules.Set("checkWireStubs", "0");
+        b.Wires.Add(new Wire { From = new Point(15, 20), To = new Point(20, 25), Width = 0.2, Layer = 1 });
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind == "Wire stub");
+    }
+
+    [Fact]
+    public void Copper_in_a_restricted_area_is_reported_but_not_a_parts_own()
+    {
+        var board = MiscBoard();
+        var issues = Drc.Check(board).Where(i => i.Kind == "Restrict").ToList();
+        // B's top track crosses the board's tRestrict area and runs from R1.1 out through R1's own; the track to
+        // R2.2 on the bottom ends in R2's (its tRestrict, mirrored to bRestrict).
+        Assert.Contains(issues, i => i.Text.StartsWith("Track of B") && i.Text.EndsWith("(tRestrict).") && i.Layer == 1);
+        Assert.Contains(issues, i => i.Text.StartsWith("Track of B") && i.Text.Contains("tRestrict of R1"));
+        Assert.Contains(issues, i => i.Text.StartsWith("Track of B") && i.Text.Contains("bRestrict of R2") && i.Layer == 16);
+        Assert.DoesNotContain(issues, i => i.Text.StartsWith("SMD"));
+        board.Rules.Set("checkRestrict", "0");
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind == "Restrict");
+    }
+
+    [Fact]
+    public void Texts_in_copper_must_be_in_the_vector_font()
+    {
+        var font = Assert.Single(Drc.Check(MiscBoard()), i => i.Kind == "Font");
+        Assert.Equal((1, "Text \"COPPER\" in copper is not in the vector font."), (font.Layer, font.Text));
+    }
+
+    [Fact]
+    public void Silkscreen_on_a_mask_opening_is_reported_with_names_and_values_as_asked()
+    {
+        var board = MiscBoard();
+        Assert.DoesNotContain(Drc.Check(board, texts: new BoxLetters()), i => i.Kind == "Stop mask");
+        board.Rules.Set("checkStop", "1");
+        board.Rules.Set("checkNames", "1");
+        var issues = Drc.Check(board, texts: new BoxLetters()).Where(i => i.Kind == "Stop mask").ToList();
+        Assert.Contains(issues, i => i.Text == "A line on tPlace lies in the solder mask opening of SMD R1.1." && i.Layer == 21);
+        Assert.Contains(issues, i => i.Text == "Text \"N\" on tNames lies in the solder mask opening of SMD R1.2." && i.Layer == 25);
+        board.Rules.Set("checkNames", "0");
+        Assert.DoesNotContain(Drc.Check(board, texts: new BoxLetters()), i => i.Kind == "Stop mask" && i.Layer == 25);
+    }
+
+    [Fact]
+    public void A_polygon_outline_thinner_than_the_least_width_is_reported_when_asked()
+    {
+        var board = MiscBoard();
+        board.Rules.Set("msWidth", "0.2mm");
+        board.Signals.Single(s => s.Name == "B").Polygons.Add(new Polygon
+        {
+            Vertices = [new Point(40, 30), new Point(45, 30), new Point(45, 35), new Point(40, 35)], Width = 0.1, Layer = 1,
+        });
+        Assert.DoesNotContain(Drc.Check(board), i => i.Text.StartsWith("Polygon"));
+        board.Rules.Set("checkPolygonWidth", "1");
+        Assert.Contains(Drc.Check(board), i => i.Kind == "Width" && i.Text.StartsWith("Polygon of B"));
     }
 }

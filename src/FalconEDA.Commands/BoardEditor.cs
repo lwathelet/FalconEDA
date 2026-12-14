@@ -20,6 +20,9 @@ public sealed partial class BoardEditor
     public Board Board { get; }
     public double Grid { get; set; }
 
+    /// <summary>The user's settings: snap length, auto route width, optimizing.</summary>
+    public EditorOptions Options { get; set; } = new();
+
     /// <summary>The copper layer ROUTE draws on (1 top, 16 bottom, 2-15 inner).</summary>
     public int Layer { get; set; } = 1;
 
@@ -65,9 +68,12 @@ public sealed partial class BoardEditor
     /// <summary>Makes a change that UNDO can take back.</summary>
     public void Edit(Action change) => Commit(Board.Capture(), change);
 
-    internal void Commit(BoardSnapshot before, Action? change = null)
+    /// <param name="optimize">After MOVE and SPLIT: tracks and lines the change left in one line are joined, if set so.</param>
+    internal void Commit(BoardSnapshot before, Action? change = null, bool optimize = false)
     {
         change?.Invoke();
+        if (optimize)
+            JoinWires(before);
         _undo.Push(before);
         _redo.Clear();
         IsModified = true;
@@ -145,6 +151,41 @@ public sealed partial class BoardEditor
     public void StartVia() => Use(new BoardClickTool(this, "VIA: click on a track to place a via there.", PlaceVia, snap: true));
     public void StartDelete() => Use(new BoardClickTool(this, "DELETE: click a track or a via.", Delete));
     public void StartRipup() => Use(new BoardClickTool(this, "RIPUP: click a track or via; its run back to the pads becomes an airwire again.", Ripup));
+
+    /// <summary>Optimizing: the tracks and lines an edit changed are joined where two of them lie in one line.</summary>
+    private void JoinWires(BoardSnapshot before)
+    {
+        if (!Options.Optimize)
+            return;
+        foreach (var signal in Board.Signals)
+        {
+            var points = WireJoin.ChangedEnds(signal.Wires, before.Signals.FirstOrDefault(s => s.Signal == signal)?.Wires ?? []);
+            if (points.Count > 0)
+                WireJoin.Join(signal.Wires, points, Occupied(signal));
+        }
+        var plain = WireJoin.ChangedEnds(Board.Plain.Wires, before.Wires);
+        if (plain.Count > 0)
+            WireJoin.Join(Board.Plain.Wires, plain);
+    }
+
+    /// <summary>Where tracks of <paramref name="signal"/> are not joined: at its vias and at pads.</summary>
+    internal Func<Point, int, bool> Occupied(Signal signal) =>
+        (p, _) => signal.Vias.Any(v => v.Position.DistanceTo(p) < 1e-4) || Board.PadAt(p, 0) is not null;
+
+    /// <summary>
+    /// Auto route width and drill: a route of <paramref name="signal"/> starts with the width and via drill of its
+    /// net class, or the design rules' minimum where that is larger.
+    /// </summary>
+    internal void SizeFor(Signal signal)
+    {
+        var netClass = Board.NetClasses.FirstOrDefault(c => c.Number == signal.Class);
+        Width = Math.Max(netClass?.Width ?? 0, Board.Rules.Mm("msWidth"));
+        Drill = Math.Max(netClass?.Drill ?? 0, Board.Rules.Mm("msDrill"));
+        SizesChanged?.Invoke();
+    }
+
+    /// <summary>The width or drill was set by ROUTE (auto route width and drill), for the boxes to show it.</summary>
+    public event Action? SizesChanged;
 
     /// <summary>The width a track of <paramref name="signal"/> gets: the set width, or its net class's if larger.</summary>
     public double WidthFor(Signal signal) =>
@@ -287,7 +328,7 @@ public sealed class BoardMoveTool : ITool
             Pick(p, pickRadius);
             return;
         }
-        _editor.Commit(_before!);
+        _editor.Commit(_before!, optimize: true);
         _editor.Say(_carried is { } part
             ? $"{part.Name} at ({part.Position.X:0.###} {part.Position.Y:0.###}){(part.IsBottom ? ", bottom" : "")}."
             : $"{_what} moved.");
@@ -574,7 +615,8 @@ public sealed class RouteTool : ITool
     public void Click(Point p, double pickRadius, int clickCount)
     {
         var board = _editor.Board;
-        var radius = Math.Max(pickRadius, _editor.Grid / 2);
+        // Pads, vias and tracks off the grid are caught within the snap length.
+        var radius = Math.Max(pickRadius, _editor.Options.SnapLength);
         if (_signal is null)
         {
             if (board.SignalAt(p, _editor.Layer, radius) is not var (signal, at))
@@ -586,6 +628,8 @@ public sealed class RouteTool : ITool
             }
             _signal = signal;
             _start = _last = _cursor = at;
+            if (_editor.Options.AutoRouteWidth)
+                _editor.SizeFor(signal);
             _added.Clear();
             _planners.Clear();
             _items = null;
@@ -633,6 +677,15 @@ public sealed class RouteTool : ITool
                 // The new route joins two points already joined: the old run between them goes.
                 if (ends && _editor.LoopRemoval)
                     removed = _editor.Board.RemoveLoop(routed, _added, start, target);
+                // Optimizing: pieces laid in one line become one track. Until the route ends only its own pieces are
+                // joined, so loop removal still knows them; at the end, also with the tracks it starts or ends on.
+                if (_editor.Options.Optimize)
+                {
+                    var gone = ends
+                        ? WireJoin.Join(routed.Wires, _added.SelectMany(w => new[] { w.From, w.To }).ToList(), _editor.Occupied(routed))
+                        : WireJoin.Join(routed.Wires, pieces.SelectMany(w => new[] { w.From, w.To }).ToList(), _editor.Occupied(routed), _added.Contains);
+                    _added.RemoveAll(gone.Contains);
+                }
             });
         }
         _last = target;

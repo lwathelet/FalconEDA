@@ -14,7 +14,7 @@ public sealed record DrcIssue(string Kind, string Text, Point At, int Layer)
     /// <summary>Approved in Eagle (matched by kind and layer, as Eagle's own checksums cannot be recomputed).</summary>
     public bool ApprovedImported { get; set; }
 
-    /// <summary>Eagle's code for the kind of finding, as in its approved list (3 width, 5 clearance, 19 overlap).</summary>
+    /// <summary>Eagle's code for the kind of finding, as in its approved list (3 width, 5 clearance, 19 overlap); 100 and up are FalconEDA's own.</summary>
     public int Code => Kind switch
     {
         "Width" => 3,
@@ -24,6 +24,11 @@ public sealed record DrcIssue(string Kind, string Text, Point At, int Layer)
         "Dimension" => 103,
         "Drill distance" => 104,
         "Between pins" => 106,
+        "Angle" => 107,
+        "Font" => 108,
+        "Restrict" => 109,
+        "Stop mask" => 110,
+        "Wire stub" => 111,
         _ => 105,
     };
 
@@ -49,15 +54,17 @@ public sealed record DrcIssue(string Kind, string Text, Point At, int Layer)
 /// <summary>
 /// The design rule check: the board's copper against its design rules, with the polygons poured first. Clearance
 /// between signals (wire, pad, SMD and via pairs as Eagle names them), minimum width and drill, copper near the
-/// board's edge, drills too close together, and connections not routed yet.
+/// board's edge, drills too close together, connections not routed yet, and the checks the rules turn on one by
+/// one (<see cref="Misc"/>).
 /// </summary>
-public static class Drc
+public static partial class Drc
 {
     // Measuring tolerance, as Eagle's DRC has one: copper placed exactly at a distance is not an error, and arcs
     // are cut into short straight pieces a couple of µm inside the true circle.
     private const double Tolerance = 0.003;
 
-    public static List<DrcIssue> Check(Board board, int maxIssues = 1000)
+    /// <param name="texts">Gives the letters of texts, for checking silkscreen texts on mask openings (left out without it).</param>
+    public static List<DrcIssue> Check(Board board, int maxIssues = 1000, ITextOutliner? texts = null)
     {
         PolygonPour.Pour(board);
         var rules = board.Rules;
@@ -87,6 +94,7 @@ public static class Drc
         Dimension(board, items, issues);
         DrillDistances(board, issues);
         BetweenPins(board, items, issues);
+        Misc(board, items, issues, texts);
 
         foreach (var airwire in Ratsnest.Build(board))
         {

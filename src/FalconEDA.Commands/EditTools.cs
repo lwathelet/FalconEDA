@@ -39,6 +39,7 @@ public sealed class MoveTool : ITool
     {
         if (_carried is not null)
         {
+            _editor.JoinWires();
             _editor.Sheet.RefreshPins();
             // Once dropped, what was moved is no longer selected.
             if (_carried == _editor.Selection)

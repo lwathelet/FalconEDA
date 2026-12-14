@@ -250,10 +250,17 @@ public sealed class BoardWindow : Window
     /// <summary>The switch button: show the schematic of this board. The answer is a message to show, or null.</summary>
     public event Func<Task<string?>>? SchematicRequested;
 
-    public BoardWindow(BoardDocument document)
+    private readonly FalconEDA.App.Services.AppSettings? _settings;
+    private readonly FalconEDA.Commands.EditorOptions _options;
+
+    /// <param name="settings">The user's settings, shared with the schematic window (none: the defaults, not saved).</param>
+    public BoardWindow(BoardDocument document, FalconEDA.App.Services.AppSettings? settings = null)
     {
         _document = document;
-        _editor = new BoardEditor(document.Board, document.Grid);
+        _settings = settings;
+        _options = settings?.Editor ?? new FalconEDA.Commands.EditorOptions();
+        _editor = new BoardEditor(document.Board, document.Grid) { Options = _options };
+        _canvas.Options = _options;
         _layers = document.Board.Layers.Where(l => l.Number is >= 1 and <= 52 or >= 100).ToList();
         _copper = document.Board.Layers.Where(l => l.Number is >= 1 and <= 16).Select(l => l.Number).ToList();
         if (_copper.Count == 0)
@@ -366,6 +373,8 @@ public sealed class BoardWindow : Window
             Item("Design _rules...", async () => await DesignRulesAsync()),
             Item("_DRC (design rule check)...", Drc),
             Item("_CAM processor (Gerber, drill)...", async () => await CamAsync())));
+        menu.Items.Add(Top("_Options",
+            Item("_Settings...", async () => await SettingsDialog.ShowAsync(this, _options, _settings))));
         menu.Items.Add(Top("_View",
             Item("_Fit", () => _canvas.FitAll(), "F5"),
             Item("Zoom _in", () => _canvas.ZoomBy(2)),
@@ -449,7 +458,7 @@ public sealed class BoardWindow : Window
         };
         ToolTip.SetTip(_bend, "How ROUTE bends between clicks");
         ToolTip.SetTip(_layer, "The copper layer ROUTE draws on; right-click while routing places a via and changes side");
-        ToolTip.SetTip(_width, "Track width in mm (a net class asking for more wins)");
+        ToolTip.SetTip(_width, "Track width in mm (a net class asking for more wins); ROUTE may set it from the net class (Options, Settings)");
         ToolTip.SetTip(_drill, "Drill of new vias in mm");
         _ignore = Icon(IgnoreIcon, "ROUTE ignores obstacles: tracks go as bent, the DRC tells what comes too close", () => { });
         _walkaround = Icon(WalkaroundIcon, "ROUTE walks around obstacles: the track finds its way round other signals, keeping the clearances", () => { });
@@ -551,7 +560,7 @@ public sealed class BoardWindow : Window
         {
             switch (command)
             {
-                case "RATSNEST": Pour(); break;
+                case "RATSNEST": RatsnestCommand(); break;
                 case "DRC": Drc(); break;
                 case "CAM": _ = CamAsync(); break;
                 case "WRITE": Save(); break;
@@ -583,6 +592,14 @@ public sealed class BoardWindow : Window
                 Describe(p);
         };
         _editor.Changed += () => Draw(fit: false);
+        // Auto route width and drill: the boxes show what ROUTE set.
+        _editor.SizesChanged += () =>
+        {
+            _width.Text = Mm(_editor.Width);
+            _drill.Text = Mm(_editor.Drill);
+        };
+        SettingsDialog.Applied += Redraw;
+        Closed += (_, _) => SettingsDialog.Applied -= Redraw;
         _editor.Message += text => _message.Text = text;
         _editor.TextRequested += async (title, prompt, text, answer) =>
         {
@@ -661,12 +678,14 @@ public sealed class BoardWindow : Window
         e.Handled = true;
     }
 
+    private void Redraw() => Draw(fit: false);
+
     private void Draw(bool fit)
     {
         var board = _document.Board;
         _airwires = Ratsnest.Build(board);
         _canvas.PreviewTool = _editor.Tool;
-        _canvas.ShowPreview(SheetView.OfGraphics(BoardView.Build(board, _airwires)), board.Layers, fit);
+        _canvas.ShowPreview(SheetView.OfGraphics(BoardView.Build(board, _airwires, marks: _options.BoardMarks())), board.Layers, fit);
         var unrouted = _airwires.Select(a => a.Signal).Distinct().Count();
         _status.Text = $"{board.Elements.Count} parts, {board.Signals.Count} signals: "
             + (_airwires.Count == 0 ? "all routed." : $"{_airwires.Count} connection(s) not routed, in {unrouted} signal(s) ({string.Join(", ", _airwires.Select(a => a.Signal).Distinct().Take(6))}{(unrouted > 6 ? ", ..." : "")}).");
@@ -728,6 +747,7 @@ public sealed class BoardWindow : Window
         catch (CommandException ex)
         {
             _message.Text = "Error: " + ex.Message;
+            FalconEDA.App.Services.Sounds.Failed(_options);
         }
         Draw(fit: false);
     }
@@ -748,6 +768,18 @@ public sealed class BoardWindow : Window
         _message.Text = $"Polygons poured ({_document.Board.Poured.Values.Sum(a => a.Count)} areas) in {watch.ElapsedMilliseconds} ms.";
     }
 
+    // The RATSNEST command: pours the polygons, unless the settings say it only draws the board again.
+    private void RatsnestCommand()
+    {
+        if (_options.RatsnestPours)
+        {
+            Pour();
+            return;
+        }
+        Draw(fit: false);
+        _message.Text = "Airwires drawn again; polygons not poured (RATSNEST pours polygons is off in Options, Settings).";
+    }
+
     private void Unpour()
     {
         _document.Board.Poured.Clear();
@@ -757,7 +789,7 @@ public sealed class BoardWindow : Window
 
     private void Drc()
     {
-        var issues = FalconEDA.Core.Drc.Check(_document.Board);
+        var issues = FalconEDA.Core.Drc.Check(_document.Board, texts: new FalconEDA.App.Services.SkiaTextOutliner());
         Draw(fit: false);
         if (_drc is null)
         {

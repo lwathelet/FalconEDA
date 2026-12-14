@@ -272,8 +272,8 @@ public sealed class SheetView
     {
         Wires.AddRange(net.Wires);
 
-        var junctions = net.Junctions.Concat(net.FindJunctions())
-            .DistinctBy(p => (Math.Round(p.X, 4), Math.Round(p.Y, 4)));
+        // The dots stored with the net, as in the file: NET sets them (auto junction), JUNCTION too.
+        var junctions = net.Junctions.DistinctBy(p => (Math.Round(p.X, 4), Math.Round(p.Y, 4)));
         foreach (var junction in junctions)
             Circles.Add(new Circle { Center = junction, Radius = JunctionRadius, Layer = Sheet.NetLayer });
 

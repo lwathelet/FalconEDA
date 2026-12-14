@@ -115,6 +115,8 @@
                 <MenuItem Header="_Net classes..." Command="{Binding RunTextCommand}" CommandParameter="CLASS" />
                 <MenuItem Header="La_yer setup..." Command="{Binding RunTextCommand}" CommandParameter="LAYER" />
                 <MenuItem Header="_Library folders..." Click="OnLibraryFolders" />
+                <Separator />
+                <MenuItem Header="_Settings..." Click="OnSettings" />
             </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem Header="_Fit" Command="{Binding RunTextCommand}" CommandParameter="WINDOW FIT" />

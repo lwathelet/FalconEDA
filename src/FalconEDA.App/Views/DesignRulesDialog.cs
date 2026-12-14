@@ -39,7 +39,7 @@ public sealed class DesignRulesDialog : Window
         _rules = rules.Clone();
         Title = "Design rules";
         Width = 800;
-        Height = 600;
+        Height = 640;
         MinWidth = 800;
         MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -119,20 +119,22 @@ public sealed class DesignRulesDialog : Window
         ],
             "A share of the shorter side of the SMD or pad, between the minimum and the maximum: the solder mask opening is that much larger, the paste that much smaller.",
             "Vias get a mask opening only when their drill is larger than the limit. Paste is for SMDs only."));
-        tabs.Items.Add(PictureTab("Misc", "checkAngle", () =>
+        tabs.Items.Add(PictureTab("Misc", "checkFont", () =>
         [
-            Row("Check track angles (0°, 45°, 90°)", Flag("checkAngle")),
-            Row("Check text fonts (vector only)", Flag("checkFont")),
-            Row("Check restrict areas", Flag("checkRestrict")),
-            Row("Check missing solder mask", Flag("checkStop")),
-            Row("Check part values", Flag("checkValues")),
-            Row("Check part names", Flag("checkNames")),
-            Row("Check track stubs", Flag("checkWireStubs")),
-            Row("Check polygon widths", Flag("checkPolygonWidth")),
-            Row("Most errors shown", Number("maxErrors")),
-            Row("Differential pairs: length difference", Length("dpMaxLengthDifference")),
-            Row("Differential pairs: gap factor", Number("dpGapFactor")),
-        ]));
+            Heading("Check"),
+            Row("Fonts of texts in copper", Flag("checkFont")),
+            Row("Track angles (45° steps)", Flag("checkAngle")),
+            Row("Copper in restricted areas", Flag("checkRestrict")),
+            Row("Silkscreen on mask openings", Flag("checkStop")),
+            Row("    also the values layers", Flag("checkValues")),
+            Row("    also the names layers", Flag("checkNames")),
+            Row("Track ends joining nothing", Flag("checkWireStubs")),
+            Row("Polygon outline widths", Flag("checkPolygonWidth")),
+            Heading("Differential pairs"),
+            Row("Length difference", Length("dpMaxLengthDifference")),
+            Row("Meander gap factor", Number("dpGapFactor")),
+        ],
+            "Silkscreen means the place layers, and the values and names layers when ticked. A track end must touch a track, pad, SMD, via or polygon of its signal. A part's own restricted areas leave its own copper alone."));
 
         var check = new Button { Content = "Check", MinWidth = 90 };
         var ok = new Button { Content = "OK", IsDefault = true, MinWidth = 90 };

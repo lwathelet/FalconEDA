@@ -47,6 +47,59 @@ public class CommandExecutorTests
 
         var net = Assert.Single(_editor.Sheet.Nets);
         Assert.Equal(new Point(5, 0), Assert.Single(net.FindJunctions()));
+        // The dot is stored, so it is drawn and saved.
+        Assert.Equal(new Point(5, 0), Assert.Single(net.Junctions));
+    }
+
+    [Fact]
+    public void Without_auto_junction_a_net_ending_on_another_gets_no_dot()
+    {
+        _editor.Options.AutoJunction = false;
+        Run("GRID MM 1; NET (0 0) (10 0); NET (5 0) (5 10);");
+
+        Assert.Empty(Assert.Single(_editor.Sheet.Nets).Junctions);
+    }
+
+    [Fact]
+    public void A_net_continuing_from_another_nets_end_gets_no_dot()
+    {
+        Run("GRID MM 1; NET (0 0) (10 0); NET (10 0) (10 10);");
+
+        Assert.Empty(Assert.Single(_editor.Sheet.Nets).Junctions);
+    }
+
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public void Net_ends_by_itself_on_another_net_only_with_auto_end(bool autoEnd, int wires)
+    {
+        _editor.Options.AutoEndNet = autoEnd;
+        Run("GRID MM 1; NET (0 0) (10 0); NET;");
+        _editor.Tool!.Click(new Point(5, 5), 0.5, 1);
+        _editor.Tool!.Click(new Point(5, 0), 0.5, 1);
+
+        Assert.Equal(wires, Assert.Single(_editor.Sheet.Nets).Wires.Count);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public void A_corner_moved_back_into_line_leaves_one_wire_when_optimizing(bool optimize, int wires)
+    {
+        _editor.Options.Optimize = optimize;
+        Run("GRID MM 1; NET (0 0) (20 0); SPLIT;");
+        _editor.Tool!.Click(new Point(10, 0), 0.5, 1);
+        _editor.Tool!.Move(new Point(10, 5));
+        _editor.Tool!.Move(new Point(10, 0));
+        _editor.Tool!.Click(new Point(10, 0), 0.5, 1);
+
+        var net = Assert.Single(_editor.Sheet.Nets);
+        Assert.Equal(wires, net.Wires.Count);
+        if (optimize)
+            Assert.Equal((new Point(0, 0), new Point(20, 0)), (net.Wires[0].From, net.Wires[0].To));
+        // Undo brings back the net as it was before SPLIT.
+        _editor.Undo();
+        Assert.Single(Assert.Single(_editor.Sheet.Nets).Wires);
     }
 
     [Fact]
