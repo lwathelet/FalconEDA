@@ -106,6 +106,52 @@ public static partial class Drc
     }
 
     /// <summary>
+    /// Live DRC: only the copper changed since <paramref name="before"/> (tracks and vias added or moved, parts
+    /// moved, turned or flipped): its width, and its clearance and overlap with all other copper. Polygons are
+    /// left out, as their pour is redone only by RATSNEST; the full check is <see cref="Check"/>.
+    /// </summary>
+    public static List<DrcIssue> Live(Board board, BoardSnapshot before, int maxIssues = 200)
+    {
+        static (double, double, double, double, double, int) Key(Wire w) =>
+            (Math.Round(w.From.X, 6), Math.Round(w.From.Y, 6), Math.Round(w.To.X, 6), Math.Round(w.To.Y, 6), Math.Round(w.Width, 6), w.Layer);
+        var changed = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        foreach (var signal in board.Signals)
+        {
+            var was = before.Signals.FirstOrDefault(s => s.Signal == signal);
+            var wires = (was?.Wires ?? []).Select(Key).ToHashSet();
+            var vias = (was?.Vias ?? []).Select(v => (Math.Round(v.Position.X, 6), Math.Round(v.Position.Y, 6), v.Drill)).ToHashSet();
+            foreach (var wire in signal.Wires.Where(w => w.Layer is >= 1 and <= 16 && !wires.Contains(Key(w))))
+                changed.Add(wire);
+            foreach (var via in signal.Vias.Where(v => !vias.Contains((Math.Round(v.Position.X, 6), Math.Round(v.Position.Y, 6), v.Drill))))
+                changed.Add(via);
+        }
+        var moved = board.Elements.Values
+            .Where(e => before.Elements.FirstOrDefault(s => s.Element == e) is not { } s || s.Position != e.Position || s.Rotation != e.Rotation || s.Package != e.Package)
+            .Select(e => e.Name)
+            .ToHashSet();
+        var issues = new List<DrcIssue>();
+        if (changed.Count == 0 && moved.Count == 0)
+            return issues;
+
+        var minWidth = board.Rules.Mm("msWidth");
+        foreach (var signal in board.Signals)
+        {
+            var netClass = board.NetClasses.FirstOrDefault(c => c.Number == signal.Class);
+            var least = Math.Max(minWidth, netClass?.Width ?? 0);
+            foreach (var wire in signal.Wires.Where(w => changed.Contains(w) && w.Width > 0 && w.Width < least - 1e-6))
+                issues.Add(new("Width", $"Track of {signal.Name} is {wire.Width:0.###} mm wide, less than {least:0.###} mm.", Mid(wire), wire.Layer)
+                {
+                    Outline = Outline(CopperGeometry.Stroke(CopperGeometry.WirePoints(wire), wire.Width)),
+                });
+        }
+        var items = CopperGeometry.Items(board, withPours: false);
+        Clearances(board, items, issues, maxIssues,
+            i => i.Source is { } source && changed.Contains(source) || i.Element is { } element && moved.Contains(element));
+        MarkApproved(board, issues);
+        return issues.Where(i => !i.Approved).Take(maxIssues).ToList();
+    }
+
+    /// <summary>
     /// Marks what is approved: findings approved here (by their checksum), and those approved in Eagle. Eagle's
     /// checksums cannot be recomputed, so a kind of finding on a layer counts as approved in Eagle when there are
     /// no more of them than Eagle approved there.
@@ -316,7 +362,8 @@ public static partial class Drc
     }
 
     // Copper of different signals (or of a signal and copper without one) closer than the rules allow.
-    private static void Clearances(Board board, List<CopperItem> items, List<DrcIssue> issues, int maxIssues)
+    /// <param name="only">When given, only pairs with at least one of these items are measured (live DRC).</param>
+    private static void Clearances(Board board, List<CopperItem> items, List<DrcIssue> issues, int maxIssues, Func<CopperItem, bool>? only = null)
     {
         var rules = board.Rules;
         var largest = new[] { "mdWireWire", "mdWirePad", "mdWireVia", "mdPadPad", "mdPadVia", "mdViaVia", "mdSmdPad", "mdSmdVia", "mdSmdSmd" }.Max(rules.Mm);
@@ -359,6 +406,8 @@ public static partial class Drc
                         if (!seen.Add((i, j)))
                             continue;
                         var (a, b) = (list[i], list[j]);
+                        if (only is not null && !only(a) && !only(b))
+                            continue;
                         // Copper drawn in a package belongs to no signal for the DRC, as in Eagle: any pad, track or
                         // via it touches is an overlap (a printed coil on its pads, an antenna on its feed), even
                         // its own part's. Two pieces of drawn copper are not measured against each other.

@@ -67,6 +67,19 @@ public class BoardToolsTests
     }
 
     [Fact]
+    public void Assign_on_the_board_passes_the_key_and_command_on_with_its_semicolons()
+    {
+        var (_, editor) = Open();
+        var got = new List<(string?, string?)>();
+        editor.AssignRequested += (key, command) => got.Add((key, command));
+        editor.Execute("ASSIGN CS+R 'ROUTE;';");
+        editor.Execute("ASSIGN F7 '';");
+        editor.Execute("ASSIGN;");
+        Assert.Equal([("Shift+Ctrl+R", "ROUTE"), ("F7", ""), (null, null)], got);
+        Assert.Throws<CommandException>(() => editor.Execute("ASSIGN F7"));
+    }
+
+    [Fact]
     public void Ripup_of_a_signal_or_of_everything_takes_its_tracks_and_vias()
     {
         var (board, editor) = Open();
@@ -441,6 +454,23 @@ public class BoardToolsTests
     }
 
     [Fact]
+    public void Live_drc_finds_what_a_route_through_another_signal_breaks_and_nothing_before()
+    {
+        var (board, editor) = Crossing();
+        var opened = board.Capture();
+        Assert.Empty(Drc.Live(board, opened));
+        editor.Width = 0.2;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
+        var found = Drc.Live(board, opened);
+        Assert.Contains(found, i => i.Kind is "Overlap" or "Clearance" && i.Text.Contains("A") && i.Text.Contains("T"));
+        Assert.All(found, i => Assert.NotEmpty(i.Outline));
+        editor.Undo();
+        Assert.Empty(Drc.Live(board, opened));
+    }
+
+    [Fact]
     public void Walking_around_finds_a_way_past_another_signal_with_its_clearance()
     {
         var (board, editor) = Crossing();
@@ -499,6 +529,50 @@ public class BoardToolsTests
         var via = Assert.Single(a.Vias);
         Assert.Equal((PadShape.Square, 0.8), (via.Shape, via.Diameter));
         Assert.Contains("shape=\"square\"", FalconEDA.IO.SymbolWriter.ViaElement(via).ToString());
+    }
+
+    [Fact]
+    public void Pushing_tracks_and_vias_moves_a_via_in_the_way_and_its_track_follows()
+    {
+        var (board, editor) = Crossing();
+        var t = board.Signals.Single(s => s.Name == "T");
+        t.Wires.Clear();
+        var via = new Via { Position = new Point(20, 10.2), Drill = 0.3 };
+        t.Vias.Add(via);
+        t.Wires.Add(new Wire { From = new Point(20, 10.2), To = new Point(20, 16), Width = 0.2, Layer = 16 });
+        var opened = board.Capture();
+        editor.RouteMode = RouteMode.PushVias;
+        editor.Width = 0.2;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
+
+        var a = board.Signals.Single(s => s.Name == "A");
+        var wire = Assert.Single(a.Wires);
+        Assert.Equal(10, wire.From.Y, 6);
+        Assert.Equal(10, wire.To.Y, 6);
+        // The via stepped up, out of the way, and its track still ends on it.
+        Assert.True(via.Position.Y > 10.5, $"via at {via.Position}");
+        Assert.Contains(t.Wires, w => w.From.DistanceTo(via.Position) < 1e-6 || w.To.DistanceTo(via.Position) < 1e-6);
+        Assert.DoesNotContain(Drc.Live(board, opened), i => i.Text.Contains(" A") && i.Text.Contains(" T"));
+        editor.Undo();
+        Assert.Equal(new Point(20, 10.2), Assert.Single(t.Vias).Position);
+    }
+
+    [Fact]
+    public void Pushing_tracks_only_leaves_a_via_in_the_way_where_it_is()
+    {
+        var (board, editor) = Crossing();
+        var t = board.Signals.Single(s => s.Name == "T");
+        t.Wires.Clear();
+        var via = new Via { Position = new Point(20, 10.2), Drill = 0.3 };
+        t.Vias.Add(via);
+        editor.RouteMode = RouteMode.Push;
+        editor.Width = 0.2;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
+        Assert.Equal(new Point(20, 10.2), via.Position);
     }
 
     [Fact]

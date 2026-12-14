@@ -80,6 +80,11 @@ public sealed class BoardWindow : Window
         new("M2,7 H7 L10,4 H14 L17,7 H22", null, "#C92A2A", 2.2), new("M12,22 V10", null, "#1971C2", 2.6),
         new("M9,13 L12,9 L15,13", null, "#1971C2", 1.6),
     ];
+    private static readonly Part[] PushViasIcon =
+    [
+        new("M2,7 H7 L10,4 H14 L17,7 H22", null, "#C92A2A", 2.2), new("M12,22 V12", null, "#1971C2", 2.6),
+        new("M9,15 L12,11 L15,15", null, "#1971C2", 1.6), new("M19,19 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0", "#2F9E44", "#2F9E44", 1),
+    ];
     private static readonly Part[] LoopIcon =
     [
         new("M3,18 H9 L12,8 H20", null, "#2F9E44", 2.2), new("M3,18 L8,22 H17 L20,18 V8", null, "#2F9E44", 1.6, "2,1.5"),
@@ -200,6 +205,7 @@ public sealed class BoardWindow : Window
     private Button _ignore = null!;
     private Button _walkaround = null!;
     private Button _push = null!;
+    private Button _pushVias = null!;
     private Button _loopRemoval = null!;
     private readonly ComboBox _viaShape = new() { ItemsSource = new[] { "round", "square", "octagon" }, SelectedIndex = 0, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBox _diameter = new() { Width = 60, VerticalAlignment = VerticalAlignment.Center, Text = "auto" };
@@ -374,6 +380,7 @@ public sealed class BoardWindow : Window
             Item("_DRC (design rule check)...", Drc),
             Item("_CAM processor (Gerber, drill)...", async () => await CamAsync())));
         menu.Items.Add(Top("_Options",
+            Item("_Assign...", async () => await AssignAsync()),
             Item("_Settings...", async () => await SettingsDialog.ShowAsync(this, _options, _settings))));
         menu.Items.Add(Top("_View",
             Item("_Fit", () => _canvas.FitAll(), "F5"),
@@ -463,13 +470,14 @@ public sealed class BoardWindow : Window
         _ignore = Icon(IgnoreIcon, "ROUTE ignores obstacles: tracks go as bent, the DRC tells what comes too close", () => { });
         _walkaround = Icon(WalkaroundIcon, "ROUTE walks around obstacles: the track finds its way round other signals, keeping the clearances", () => { });
         _push = Icon(PushIcon, "ROUTE pushes obstacles: other signals' tracks in the way move aside; pads, vias and holes are walked round", () => { });
+        _pushVias = Icon(PushViasIcon, "ROUTE pushes tracks and vias: other signals' tracks and vias in the way move aside (a via's tracks follow it); pads and holes are walked round", () => { });
         _loopRemoval = Icon(LoopIcon, "Loop removal: a route joining two points already joined takes the old tracks out", () => { });
         var parameters = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 2), Spacing = 6 };
         parameters.Children.AddRange(
         [
             Label("Layer:"), _layer,
             Icon(LayersIcon, "Visible layers (DISPLAY)", async () => await LayersAsync()),
-            _ignore, _walkaround, _push, _loopRemoval,
+            _ignore, _walkaround, _push, _pushVias, _loopRemoval,
             Label("Width:"), _width, Label("Bend:"), _bend, Label("Radius:"), _radius,
             Label("Via:"), _viaShape, Label("Drill:"), _drill, Label("Diameter:"), _diameter,
             Label("Text size:"), _size,
@@ -516,12 +524,14 @@ public sealed class BoardWindow : Window
             _ignore.Classes.Set("on", mode == RouteMode.Ignore);
             _walkaround.Classes.Set("on", mode == RouteMode.Walkaround);
             _push.Classes.Set("on", mode == RouteMode.Push);
+            _pushVias.Classes.Set("on", mode == RouteMode.PushVias);
             if (_editor.Tool is RouteTool)
                 _message.Text = _editor.Tool.Prompt;
         }
         _ignore.Click += (_, _) => Mode(RouteMode.Ignore);
         _walkaround.Click += (_, _) => Mode(RouteMode.Walkaround);
         _push.Click += (_, _) => Mode(RouteMode.Push);
+        _pushVias.Click += (_, _) => Mode(RouteMode.PushVias);
         _loopRemoval.Click += (_, _) =>
         {
             _editor.LoopRemoval = !_editor.LoopRemoval;
@@ -592,6 +602,33 @@ public sealed class BoardWindow : Window
                 Describe(p);
         };
         _editor.Changed += () => Draw(fit: false);
+        // Live DRC: a moment after the board stops changing, the copper changed since it was opened is checked.
+        _liveBase = document.Board.Capture();
+        _liveTimer.Tick += (_, _) =>
+        {
+            _liveTimer.Stop();
+            CheckLive();
+        };
+        _editor.Changed += () =>
+        {
+            if (_options.LiveDrc)
+            {
+                _liveTimer.Stop();
+                _liveTimer.Start();
+            }
+        };
+        _editor.AssignRequested += async (key, command) =>
+        {
+            if (key is null)
+            {
+                await AssignAsync();
+                return;
+            }
+            var list = Assignments.Where(a => a.Key != key).ToList();
+            if (!string.IsNullOrEmpty(command))
+                list.Add(new FalconEDA.App.Services.KeyAssignment { Key = key, Command = command });
+            SetAssignments(list);
+        };
         // Auto route width and drill: the boxes show what ROUTE set.
         _editor.SizesChanged += () =>
         {
@@ -672,13 +709,67 @@ public sealed class BoardWindow : Window
             case (Key.S, KeyModifiers.Control):
                 Save();
                 break;
+            // Keys assigned to commands (Options, Assign).
+            case var _ when AssignDialog.KeyName(e.Key, e.KeyModifiers) is { } name
+                && Assignments.FirstOrDefault(a => a.Key == name) is { } assigned:
+                RunCommand(assigned.Command, remember: false);
+                break;
             default:
                 return;
         }
         e.Handled = true;
     }
 
-    private void Redraw() => Draw(fit: false);
+    // The board's keys: the user's, or the defaults when this window has no settings to keep them in.
+    private List<FalconEDA.App.Services.KeyAssignment> Assignments =>
+        _settings?.BoardKeyAssignments ?? (_localKeys ??= FalconEDA.App.Services.AppSettings.DefaultBoardAssignments());
+    private List<FalconEDA.App.Services.KeyAssignment>? _localKeys;
+
+    /// <summary>Options, Assign: the keys that run commands on the board.</summary>
+    private async Task AssignAsync()
+    {
+        var assignments = await new AssignDialog(Assignments, "Assign (board)").ShowDialog<List<FalconEDA.App.Services.KeyAssignment>?>(this);
+        if (assignments is not null)
+            SetAssignments(assignments);
+        _command.Focus();
+    }
+
+    private void SetAssignments(List<FalconEDA.App.Services.KeyAssignment> assignments)
+    {
+        if (_settings is null)
+        {
+            _localKeys = assignments;
+            return;
+        }
+        _settings.BoardKeyAssignments = assignments;
+        try
+        {
+            _settings.Save();
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private readonly Avalonia.Threading.DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private BoardSnapshot _liveBase = null!;
+    private List<DrcIssue> _live = new();
+
+    private void CheckLive()
+    {
+        var found = _options.LiveDrc ? FalconEDA.Core.Drc.Live(_document.Board, _liveBase) : new List<DrcIssue>();
+        if (found.Count == 0 && _live.Count == 0)
+            return;
+        _live = found;
+        _canvas.PreviewLive = _live;
+        Draw(fit: false);
+    }
+
+    private void Redraw()
+    {
+        CheckLive();
+        Draw(fit: false);
+    }
 
     private void Draw(bool fit)
     {
@@ -688,7 +779,8 @@ public sealed class BoardWindow : Window
         _canvas.ShowPreview(SheetView.OfGraphics(BoardView.Build(board, _airwires, marks: _options.BoardMarks())), board.Layers, fit);
         var unrouted = _airwires.Select(a => a.Signal).Distinct().Count();
         _status.Text = $"{board.Elements.Count} parts, {board.Signals.Count} signals: "
-            + (_airwires.Count == 0 ? "all routed." : $"{_airwires.Count} connection(s) not routed, in {unrouted} signal(s) ({string.Join(", ", _airwires.Select(a => a.Signal).Distinct().Take(6))}{(unrouted > 6 ? ", ..." : "")}).");
+            + (_airwires.Count == 0 ? "all routed." : $"{_airwires.Count} connection(s) not routed, in {unrouted} signal(s) ({string.Join(", ", _airwires.Select(a => a.Signal).Distinct().Take(6))}{(unrouted > 6 ? ", ..." : "")}).")
+            + (_live.Count == 0 ? "" : $" Live DRC: {_live.Count} problem(s) in what you changed, e.g. {_live[0].Text}");
 
         // The tool buttons, layer and undo follow the editor (a right-click while routing changes the layer).
         var active = _editor.Tool switch
@@ -731,12 +823,15 @@ public sealed class BoardWindow : Window
 
     private DrcWindow? _drc;
 
-    private void RunCommand(string text)
+    private void RunCommand(string text, bool remember = true)
     {
         if (string.IsNullOrWhiteSpace(text))
             return;
-        _history.Add(text);
-        _historyAt = _history.Count;
+        if (remember)
+        {
+            _history.Add(text);
+            _historyAt = _history.Count;
+        }
         try
         {
             var said = _editor.Execute(text);

@@ -572,6 +572,9 @@ public enum RouteMode
 
     /// <summary>Other signals' tracks in the way are pushed aside; pads, vias and holes are walked round.</summary>
     Push,
+
+    /// <summary>Other signals' tracks and vias in the way are pushed aside (vias with their tracks); pads and holes are walked round.</summary>
+    PushVias,
 }
 
 /// <summary>
@@ -606,6 +609,7 @@ public sealed class RouteTool : ITool
     {
         RouteMode.Walkaround => "ROUTE (walk around): click a pad or track end to start; the track finds its way round, click to lay it, right-click for a via, double-click to end.",
         RouteMode.Push => "ROUTE (push): click a pad or track end to start; other signals' tracks in the way move aside, click to lay it, right-click for a via, double-click to end.",
+        RouteMode.PushVias => "ROUTE (push tracks and vias): click a pad or track end to start; other signals' tracks and vias in the way move aside, click to lay it, right-click for a via, double-click to end.",
         _ => "ROUTE: click a pad or track end to start, click to lay tracks, right-click for a via and the other side, double-click to end.",
     };
     public bool SnapToGrid => true;
@@ -660,7 +664,7 @@ public sealed class RouteTool : ITool
         }
         if (Pieces(_last, target) is not (var pieces, var pushes))
         {
-            _editor.Say(_editor.RouteMode == RouteMode.Push
+            _editor.Say(_editor.RouteMode is RouteMode.Push or RouteMode.PushVias
                 ? "No room to push the tracks there aside: try another point, or another layer with a via."
                 : "No way round the obstacles to there: try another point, or another layer with a via.");
             return;
@@ -786,10 +790,12 @@ public sealed class RouteTool : ITool
         if (_editor.RouteMode == RouteMode.Walkaround)
             return Around(false) is { } around ? new Plan(around, []) : null;
 
-        // Push: as bent if only tracks are in the way, else round the pads, vias and holes; the tracks move aside.
-        if (TrackPusher.Push(_editor.Board, _signal, bent, _editor.Grid, limit, Items) is { } pushes)
+        // Push: as bent if only tracks (and vias, if they may move) are in the way, else round the pads, vias and
+        // holes; the tracks move aside.
+        var vias = _editor.RouteMode == RouteMode.PushVias;
+        if (TrackPusher.Push(_editor.Board, _signal, bent, _editor.Grid, limit, Items, vias) is { } pushes)
             return new Plan(bent, pushes);
-        if (Around(true) is { } path && TrackPusher.Push(_editor.Board, _signal, path, _editor.Grid, limit, Items) is { } aside)
+        if (Around(true) is { } path && TrackPusher.Push(_editor.Board, _signal, path, _editor.Grid, limit, Items, vias) is { } aside)
             return new Plan(path, aside);
         return null;
     }

@@ -15,9 +15,9 @@ namespace FalconEDA.App.Views;
 /// </summary>
 public sealed class AssignDialog : Window
 {
-    public AssignDialog(IEnumerable<KeyAssignment> assignments)
+    public AssignDialog(IEnumerable<KeyAssignment> assignments, string title = "Assign")
     {
-        Title = "Assign";
+        Title = title;
         Width = 560;
         Height = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

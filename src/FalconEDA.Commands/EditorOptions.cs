@@ -15,6 +15,9 @@ public sealed class EditorOptions
     /// <summary>Two wires left in one straight line by MOVE, ROUTE or SPLIT become one.</summary>
     public bool Optimize { get; set; } = true;
 
+    /// <summary>Board: copper changed since the board was opened is checked against the design rules as you work.</summary>
+    public bool LiveDrc { get; set; } = true;
+
     /// <summary>RATSNEST pours the polygons as well.</summary>
     public bool RatsnestPours { get; set; } = true;
 

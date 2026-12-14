@@ -16,9 +16,33 @@ public sealed partial class BoardEditor
 
     private static readonly Regex Coordinate = new(@"\(\s*(-?[\d.,]+)\s+(-?[\d.,]+)\s*\)");
 
+    /// <summary>
+    /// ASSIGN: with no key the window to edit the keys; with a key and a command in quotes that key runs it
+    /// (an empty command clears the key). The window keeps the list.
+    /// </summary>
+    public event Action<string?, string?>? AssignRequested;
+
+    private static readonly Regex AssignLine = new(@"^\s*ASSIGN(?:\s+(\S+)\s+'([^']*)')?\s*;?\s*$", RegexOptions.IgnoreCase);
+
     /// <summary>Runs one command line (several separated by ';'); returns what it did, for the status line.</summary>
     public string Execute(string line)
     {
+        // ASSIGN first: the assigned command may hold ';' of its own.
+        if (line.TrimStart().StartsWith("ASSIGN", StringComparison.OrdinalIgnoreCase))
+        {
+            var match = AssignLine.Match(line);
+            if (!match.Success)
+                throw new CommandException("ASSIGN: use ASSIGN, or ASSIGN key 'command' (e.g. ASSIGN F7 'MOVE').");
+            if (!match.Groups[1].Success)
+            {
+                AssignRequested?.Invoke(null, null);
+                return "ASSIGN: the key assignments.";
+            }
+            var key = CommandExecutor.KeyName(match.Groups[1].Value);
+            var assigned = match.Groups[2].Value.Trim().TrimEnd(';').Trim();
+            AssignRequested?.Invoke(key, assigned);
+            return assigned.Length == 0 ? $"{key} cleared" : $"{key}: {assigned}";
+        }
         var said = "";
         var ended = line.TrimEnd().EndsWith(';');
         foreach (var command in line.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

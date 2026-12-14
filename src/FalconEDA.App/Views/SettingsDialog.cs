@@ -59,6 +59,9 @@ public sealed class SettingsDialog : Window
             "A part with a package is refused when some pin of its symbols is not given a pad in the library."));
         left.Children.Add(Check("Join wires left in one line", _options.Optimize, v => _options.Optimize = v,
             "After MOVE, ROUTE and SPLIT two wires that meet end to end in one straight line, with nothing else there, become one."));
+        left.Children.Add(Check("Live DRC on the board", _options.LiveDrc, v => _options.LiveDrc = v,
+            "Tracks, vias and parts changed since the board was opened are checked as you work: width, clearance and overlap. "
+            + "Findings show in orange-red; polygons are left to the full DRC."));
         left.Children.Add(Check("RATSNEST pours polygons", _options.RatsnestPours, v => _options.RatsnestPours = v,
             "The RATSNEST command pours the copper polygons; off, it only draws the board again. Tools, Pour polygons always pours."));
         left.Children.Add(Check("NET ends on a pin or net", _options.AutoEndNet, v => _options.AutoEndNet = v,

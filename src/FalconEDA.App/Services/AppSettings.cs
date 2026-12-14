@@ -44,6 +44,24 @@ public sealed class AppSettings
         new() { Key = "Ctrl+W", Command = "WIRE" },
     ];
 
+    /// <summary>Keys that run commands in the board window: a list of their own, as the commands differ.</summary>
+    public List<KeyAssignment> BoardKeyAssignments { get; set; } = DefaultBoardAssignments();
+
+    public static List<KeyAssignment> DefaultBoardAssignments() =>
+    [
+        new() { Key = "F7", Command = "MOVE" },
+        new() { Key = "F8", Command = "SPLIT" },
+        new() { Key = "F9", Command = "UNDO" },
+        new() { Key = "Ctrl+D", Command = "DELETE" },
+        new() { Key = "Ctrl+G", Command = "GROUP" },
+        new() { Key = "Ctrl+M", Command = "MOVE" },
+        new() { Key = "Shift+Ctrl+N", Command = "NAME" },
+        new() { Key = "Shift+Ctrl+P", Command = "POLYGON" },
+        new() { Key = "Ctrl+T", Command = "TEXT" },
+        new() { Key = "Shift+Ctrl+V", Command = "VALUE" },
+        new() { Key = "Ctrl+W", Command = "WIRE" },
+    ];
+
     /// <summary>Schematics opened or saved lately, newest first (File, Open recent).</summary>
     public List<string> RecentFiles { get; set; } = new();
 

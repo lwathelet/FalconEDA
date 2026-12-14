@@ -129,6 +129,35 @@ public sealed class EditorCanvas : Control
     /// <summary>Without an editor: copper to point out (a DRC finding), drawn hatched with a white frame around it, as Eagle does.</summary>
     public IReadOnlyList<IReadOnlyList<CorePoint>>? PreviewHighlight { get; set; }
 
+    /// <summary>Without an editor: what live DRC found, outlined in orange-red (a ring where there is no outline).</summary>
+    public IReadOnlyList<DrcIssue>? PreviewLive { get; set; }
+
+    private static readonly IBrush LiveFill = new SolidColorBrush(Color.FromArgb(110, 255, 69, 0));
+
+    private void DrawLive(DrawingContext context)
+    {
+        foreach (var issue in PreviewLive ?? [])
+        {
+            if (issue.Outline.Count == 0)
+            {
+                context.DrawEllipse(null, MarkerPen, ToScreen(issue.At), 9, 9);
+                continue;
+            }
+            var geometry = new StreamGeometry();
+            using (var g = geometry.Open())
+            {
+                foreach (var ring in issue.Outline.Where(r => r.Count > 2))
+                {
+                    g.BeginFigure(ToScreen(ring[0]), true);
+                    foreach (var p in ring.Skip(1))
+                        g.LineTo(ToScreen(p));
+                    g.EndFigure(true);
+                }
+            }
+            context.DrawGeometry(LiveFill, MarkerPen, geometry);
+        }
+    }
+
     /// <summary>Whether the highlight gets a white frame around it (a DRC finding; not SHOW).</summary>
     public bool PreviewHighlightFramed { get; set; } = true;
 
@@ -353,6 +382,7 @@ public sealed class EditorCanvas : Control
             DrawDrawing(context, _preview);
             foreach (var wire in PreviewTool?.Preview ?? [])
                 DrawWire(context, wire);
+            DrawLive(context);
             if (PreviewHighlight is { Count: > 0 } highlight)
                 DrawHighlight(context, highlight);
             else if (PreviewMarker is { } pointed)
