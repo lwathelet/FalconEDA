@@ -183,6 +183,13 @@ public sealed class BoardWindow : Window
         new("M12,14 V3 M8,7 L12,3 L16,7", null, "#2B6CB0", 2),
     ];
 
+    // MEANDER: a track with loops in it.
+    private static readonly Part[] MeanderIcon =
+    [
+        new("M1,16 H4 V6 H8 V18 H12 V6 H16 V18 H20 V16 H23", null, "#C46A35", 2),
+        new("M3,22 H21 M3,20 V24 M21,20 V24", null, "#2B6CB0", 1.2),
+    ];
+
     // RIPUP's modes: copper that stays solid, what becomes an airwire dashed.
     private static readonly Part[] RipupDefaultIcon =
     [
@@ -371,6 +378,7 @@ public sealed class BoardWindow : Window
             ("Delete", DeleteIcon, "Delete a track, via, polygon, text, hole or drawing (DELETE)", "_Delete", _editor.StartDelete),
             ("Split", SplitIcon, "Put a corner in a track (SPLIT)", "S_plit", _editor.StartSplit),
             ("Ripup", RipupIcon, "Take a track's run back to an airwire (RIPUP)", "Rip_up", _editor.StartRipup),
+            ("Meander", MeanderIcon, "Make a track longer with loops, to a length typed (MEANDER 12mm) or its differential pair's (MEANDER)", "_Meander", _editor.StartMeander),
             ("Route", RouteIcon, "Route from a pad or track end (ROUTE); right-click places a via and changes side", "_Route", _editor.StartRoute),
             ("Via", ViaIcon, "Place a via on a track (VIA)", "_Via", _editor.StartVia),
             ("Name", NameIcon, "Rename a part (NAME); the schematic follows", "_Name", _editor.StartName),
@@ -438,7 +446,7 @@ public sealed class BoardWindow : Window
                 Item("_All tracks and vias...", async () => await RipupAllAsync()),
                 Item("All _polygons to their outline", () => _message.Text = _editor.RipupAllPolygons()))));
         menu.Items.Add(Top("_Draw",
-            ToolItem("Route"), ToolItem("Via"),
+            ToolItem("Route"), ToolItem("Via"), ToolItem("Meander"),
             new Separator(),
             ToolItem("Wire"), ToolItem("Polygon"), ToolItem("Rect"), ToolItem("Circle"), ToolItem("Text"), ToolItem("Hole")));
         menu.Items.Add(Top("_Tools",
@@ -934,6 +942,7 @@ public sealed class BoardWindow : Window
         var active = _editor.Tool switch
         {
             BoardRipupTool => "Ripup",
+            MeanderTool => "Meander",
             BoardMoveTool => "Move",
             RouteTool => "Route",
             BoardSplitTool => "Split",

@@ -203,6 +203,15 @@ public sealed partial class BoardEditor
                 var how = args.FirstOrDefault()?.ToUpperInvariant();
                 WindowCommand?.Invoke(how is null or "FIT" ? "FIT" : double.TryParse(how, NumberStyles.Float, CultureInfo.InvariantCulture, out var zoom) && zoom > 1 ? "ZOOMIN" : "ZOOMOUT");
                 return "";
+            case "MEANDER":
+            {
+                // MEANDER [length]: the length to meander to (0 clears it), then the tool.
+                if (args.Count > 0)
+                    MeanderTarget = Math.Max(0, line.Length(args[0]));
+                StartMeander();
+                Replay(line.Points, finish: false);
+                return Tool?.Prompt ?? "";
+            }
             case "MENU":
                 return "MENU: FalconEDA has no command menu; the line is not used.";
         }
@@ -235,6 +244,11 @@ public sealed partial class BoardEditor
         return Tool?.Prompt ?? "";
     }
 
+    /// <summary>MEANDER's target length in mm (0: none; a differential pair's partner sets it).</summary>
+    public double MeanderTarget { get; set; }
+
+    public void StartMeander() => Use(new MeanderTool(this));
+
     /// <summary>The MARK: where R and P coordinates are measured from (none: the origin).</summary>
     public Point? Mark { get; set; }
 
@@ -244,7 +258,7 @@ public sealed partial class BoardEditor
     private static readonly string[] Verbs =
     [
         "ARC", "ASSIGN", "CAM", "CHANGE", "CIRCLE", "DELETE", "DISPLAY", "DRC", "ERRORS", "GRID", "GROUP", "HOLE", "INFO", "LAYER",
-        "LINE", "LOCK", "MARK", "MENU", "MIRROR", "MOVE", "NAME", "POLYGON", "RATSNEST", "RECT", "REDO", "RIPUP", "ROTATE", "ROUTE",
+        "LINE", "LOCK", "MARK", "MEANDER", "MENU", "MIRROR", "MOVE", "NAME", "POLYGON", "RATSNEST", "RECT", "REDO", "RIPUP", "ROTATE", "ROUTE",
         "RUN", "SAVE", "SCRIPT", "SET", "SHOW", "SIGNAL", "SMASH", "SPLIT", "TEXT", "UNDO", "VALUE", "VIA", "WINDOW", "WIRE", "WRITE",
     ];
 
