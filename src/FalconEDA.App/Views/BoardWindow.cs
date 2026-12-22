@@ -477,7 +477,8 @@ public sealed class BoardWindow : Window
             new Separator(),
             Item("Design _rules...", async () => await DesignRulesAsync()),
             Item("_DRC (design rule check)...", Drc),
-            Item("_CAM processor (Gerber, drill)...", async () => await CamAsync())));
+            Item("_CAM processor (Gerber, drill)...", async () => await CamAsync()),
+            Item("_Pick and place...", async () => await PlacementAsync())));
         menu.Items.Add(Top("_Options",
             Item("_Assign...", async () => await AssignAsync()),
             Item("_Settings...", async () => await SettingsDialog.ShowAsync(this, _options, _settings))));
@@ -1214,6 +1215,9 @@ public sealed class BoardWindow : Window
     }
 
     private async Task CamAsync() => await new CamDialog(_document.Board, _document.Path).ShowDialog(this);
+
+    private async Task PlacementAsync() =>
+        await new PlacementWindow(_document.Board, System.IO.Path.GetFileNameWithoutExtension(_document.Path)).ShowDialog(this);
 
     private async Task SwitchToSchematicAsync()
     {
