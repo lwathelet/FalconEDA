@@ -109,7 +109,7 @@ public sealed partial class BoardEditor
         {
             case "MOVE" when args.Count >= 1 && points.Count >= 1:
             {
-                var e = Part(args[0]);
+                var e = Unlocked(Part(args[0]));
                 Edit(() => Board.Move(e, points[0] - e.Position));
                 return $"{e.Name} at ({Shown(points[0].X)} {Shown(points[0].Y)}).";
             }
@@ -117,7 +117,7 @@ public sealed partial class BoardEditor
                 return RotateNamed(args, line.Points);
             case "MIRROR" when args.Count >= 1:
             {
-                var e = Part(args[0]);
+                var e = Unlocked(Part(args[0]));
                 Edit(() => Board.Flip(e));
                 return $"{e.Name} on the {(e.IsBottom ? "bottom" : "top")}.";
             }
@@ -295,6 +295,9 @@ public sealed partial class BoardEditor
         };
     }
 
+    // A locked part stays where it is.
+    private static Element Unlocked(Element e) => e.Locked ? throw new CommandException($"{e.Name} is locked (LOCK to unlock it).") : e;
+
     private Element ElementAtOrFail(Point p) => Board.ElementAt(p) ?? throw new CommandException($"No part at ({Shown(p.X)} {Shown(p.Y)}).");
 
     // The words before the clicks: a width, a drill, a signal name, a shape...
@@ -362,7 +365,7 @@ public sealed partial class BoardEditor
         var names = spec is null ? args : args.Skip(1).ToList();
         var targets = names.Select(n => Board.Elements.Values.FirstOrDefault(e => e.Name.Equals(n, StringComparison.OrdinalIgnoreCase))
                 ?? throw new CommandException($"There is no part {n}."))
-            .Concat(clicks.Select(c => ElementAtOrFail(c.At))).ToList();
+            .Concat(clicks.Select(c => ElementAtOrFail(c.At))).Select(Unlocked).ToList();
         if (targets.Count == 0)
         {
             StartRotate();
@@ -405,7 +408,10 @@ public sealed partial class BoardEditor
                 ?? throw new CommandException($"There is no part {n}."), Locked: true))
             .Concat(clicks.Where(c => Board.ElementAt(c.At) is not null).Select(c => (Element: Board.ElementAt(c.At)!, Locked: !c.Right))).ToList();
         if (changes.Count == 0)
-            throw new CommandException("LOCK wants parts: LOCK R1, or LOCK (x y); (> x y) unlocks.");
+        {
+            StartLock();
+            return Tool!.Prompt;
+        }
         Edit(() =>
         {
             foreach (var (e, locked) in changes)

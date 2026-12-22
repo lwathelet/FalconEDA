@@ -234,6 +234,29 @@ public sealed partial class BoardEditor
     public double WidthFor(Signal signal) =>
         Math.Max(Width, Board.NetClasses.FirstOrDefault(c => c.Number == signal.Class)?.Width ?? 0);
 
+    // A part to change in place (NAME, VALUE): a locked one too.
+    private Element? PartOrSay(Point p)
+    {
+        var element = Board.ElementAt(p);
+        if (element is null)
+            Say("No part there.");
+        return element;
+    }
+
+    /// <summary>LOCK: a click locks a part (it then stays where it is for MOVE, ROTATE and MIRROR), a click on a locked one unlocks it.</summary>
+    public void StartLock() => Use(new BoardClickTool(this, "LOCK: click a part to lock it where it is (again to unlock it).", p =>
+    {
+        if (PartOrSay(p) is not { } element)
+            return null;
+        var locked = !element.Locked;
+        return () =>
+        {
+            element.Locked = locked;
+            Say($"{element.Name} {(locked ? "locked" : "unlocked")}.");
+        };
+    }));
+
+    // A part to move, turn or mirror: not a locked one.
     private Element? ElementOrSay(Point p)
     {
         var element = Board.ElementAt(p);

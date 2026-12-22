@@ -159,7 +159,7 @@ public sealed partial class BoardEditor
 
     public void StartName() => Use(new BoardClickTool(this, "NAME: click a part to rename it (the schematic follows).", p =>
     {
-        if (ElementOrSay(p) is not { } element)
+        if (PartOrSay(p) is not { } element)
             return null;
         TextRequested?.Invoke("Name", $"New name for {element.Name}:", element.Name, name => Rename(element, name.Trim()));
         return null;
@@ -167,7 +167,7 @@ public sealed partial class BoardEditor
 
     public void StartValue() => Use(new BoardClickTool(this, "VALUE: click a part to change its value (the schematic follows).", p =>
     {
-        if (ElementOrSay(p) is not { } element)
+        if (PartOrSay(p) is not { } element)
             return null;
         TextRequested?.Invoke("Value", $"Value of {element.Name}:", element.Value, value => SetValue(element, value.Trim()));
         return null;

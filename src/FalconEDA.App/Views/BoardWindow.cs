@@ -183,6 +183,13 @@ public sealed class BoardWindow : Window
         new("M12,14 V3 M8,7 L12,3 L16,7", null, "#2B6CB0", 2),
     ];
 
+    // LOCK: a padlock.
+    private static readonly Part[] LockIcon =
+    [
+        new("M7,11 V7 A5,5 0 0 1 17,7 V11", null, "#495057", 2.2),
+        new("M4,11 H20 V22 H4 Z", "#E0A800", "#8A6D00", 1.2), new("M12,14 V18", null, "#5C4500", 2),
+    ];
+
     // MITER: a corner rounded; OPTIMIZE: three pieces in line become one.
     private static readonly Part[] MiterIcon =
     [
@@ -387,6 +394,7 @@ public sealed class BoardWindow : Window
             ("Move", MoveIcon, "Move a part, track, via, text or drawing (MOVE); right-click turns a part", "_Move", _editor.StartMove),
             ("Rotate", RotateIcon, "Rotate a part a quarter (ROTATE)", "R_otate", _editor.StartRotate),
             ("Mirror", MirrorIcon, "Put a part on the other side of the board (MIRROR)", "M_irror", _editor.StartMirror),
+            ("Lock", LockIcon, "Lock a part where it is, so MOVE, ROTATE and MIRROR leave it; click again to unlock (LOCK)", "_Lock", _editor.StartLock),
             ("Delete", DeleteIcon, "Delete a track, via, polygon, text, hole or drawing (DELETE)", "_Delete", _editor.StartDelete),
             ("Split", SplitIcon, "Put a corner in a track (SPLIT)", "S_plit", _editor.StartSplit),
             ("Ripup", RipupIcon, "Take a track's run back to an airwire (RIPUP)", "Rip_up", _editor.StartRipup),
@@ -440,7 +448,7 @@ public sealed class BoardWindow : Window
             Item("_Undo", _editor.Undo, "Ctrl+Z", _undo),
             Item("_Redo", _editor.Redo, "Ctrl+Y", _redo),
             new Separator(),
-            ToolItem("Move"), ToolItem("Rotate"), ToolItem("Mirror"), ToolItem("Delete"), ToolItem("Split"),
+            ToolItem("Move"), ToolItem("Rotate"), ToolItem("Mirror"), ToolItem("Lock"), ToolItem("Delete"), ToolItem("Split"),
             new Separator(),
             ToolItem("Group"), Item("Delete the group's tracks and drawing", _editor.DeleteGroup, "Delete"),
             new Separator(),
@@ -969,7 +977,7 @@ public sealed class BoardWindow : Window
             {
                 "ROTATE" => "Rotate", "MIRROR" => "Mirror", "VIA" => "Via", "DELETE" => "Delete", "RIPUP" => "Ripup", "SHOW" => "Show",
                 "INFO" => "Info", "NAME" => "Name", "VALUE" => "Value", "SMASH" => "Smash", "HOLE" => "Hole",
-                "MITER" => "Miter", "OPTIMIZE" => "Optimize", _ => "",
+                "MITER" => "Miter", "OPTIMIZE" => "Optimize", "LOCK" => "Lock", _ => "",
             },
             _ => "",
         };

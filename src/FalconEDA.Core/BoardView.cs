@@ -108,13 +108,15 @@ public static class BoardView
             }
         }
 
-        // Each element's origin: a small cross on tOrigins, or bOrigins for the bottom.
+        // Each element's origin: a small cross on tOrigins, or bOrigins for the bottom; a locked one's is an x.
         foreach (var element in board.Elements.Values)
         {
             var layer = element.IsBottom ? 24 : 23;
             var (x, y) = (element.Position.X, element.Position.Y);
-            g.Wires.Add(new Wire { From = new Point(x - OriginArm, y), To = new Point(x + OriginArm, y), Width = 0, Layer = layer });
-            g.Wires.Add(new Wire { From = new Point(x, y - OriginArm), To = new Point(x, y + OriginArm), Width = 0, Layer = layer });
+            var arm = element.Locked ? OriginArm * 0.7071 : 0;
+            var (dx, dy) = element.Locked ? (arm, arm) : (OriginArm, 0.0);
+            g.Wires.Add(new Wire { From = new Point(x - dx, y - dy), To = new Point(x + dx, y + dy), Width = 0, Layer = layer });
+            g.Wires.Add(new Wire { From = new Point(x - dy, y + dx), To = new Point(x + dy, y - dx), Width = 0, Layer = layer });
         }
 
         if (signals)
