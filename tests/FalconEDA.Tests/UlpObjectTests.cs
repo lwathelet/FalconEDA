@@ -87,6 +87,33 @@ public class UlpObjectTests
     }
 
     [Fact]
+    public void In_a_library_editor_library_deviceset_package_and_symbol_are_there()
+    {
+        var schematic = EagleSchematicReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(SchematicText)));
+        var library = schematic.Libraries.Values.Single();
+        var set = library.DeviceSets["R"];
+        var host = new TestUlpHost
+        {
+            Library = UlpModel.Library(library, "C:/libs/rcl.lbr"),
+            DeviceSet = UlpModel.DeviceSet(library, set),
+            Package = UlpModel.Package(library.Packages["R1206"], library.Name),
+            Symbol = UlpModel.Symbol(library, library.Symbols["R"], null),
+        };
+        var printed = Run(host, """
+            library(L) {
+              printf("%s:", filename(L.name));
+              L.devicesets(D) D.devices(V) printf(" %s/%s", V.name, V.package.name);
+              printf("\n");
+            }
+            deviceset(D) D.gates(G) printf("%s %s %s\n", D.name, G.name, G.symbol.name);
+            package(P) P.contacts(C) printf("%s(%g %g) ", C.name, u2mm(C.x), u2mm(C.y));
+            symbol(S) S.pins(P) printf("%s ", P.name);
+            if (board || schematic) printf("not expected");
+            """);
+        Assert.Equal("rcl.lbr: R/R0603 R1206/R1206\nR G$1 R\n1(-1.6 0) 2(1.6 0) 1 2 ".Replace("\\n", "\n"), printed.Replace("\r\n", "\n"));
+    }
+
+    [Fact]
     public void A_ulp_without_the_design_it_needs_stops_with_a_message()
     {
         var host = new TestUlpHost();

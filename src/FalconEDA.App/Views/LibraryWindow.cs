@@ -148,6 +148,13 @@ public sealed class LibraryWindow : Window
         toolbar.Children.Add(Tool("Copy", "Copy the selected elements; a device takes its symbols and packages along (Ctrl+C)", () => { CopySelection(_focused); return Task.CompletedTask; }));
         toolbar.Children.Add(Tool("Paste", "Paste elements copied in this or another library (Ctrl+V)", PasteAsync));
         toolbar.Children.Add(new Border { Width = 1, Background = Brushes.LightGray, Margin = new Thickness(4, 2) });
+        toolbar.Children.Add(Tool("Run ULP...", "Run a User Language program on this library (library(L) in it)", async () =>
+        {
+            if (await FalconEDA.App.Services.LibraryUlp.PickAndRunAsync(this, () => FalconEDA.App.Services.LibraryUlp.ForLibrary(_document),
+                    FalconEDA.App.Services.LibraryUlp.NoCommands, Status) is { } said)
+                Status(said);
+        }));
+        toolbar.Children.Add(new Border { Width = 1, Background = Brushes.LightGray, Margin = new Thickness(4, 2) });
         toolbar.Children.Add(_filter);
 
         var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 8 };

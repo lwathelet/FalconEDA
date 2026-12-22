@@ -21,7 +21,7 @@ namespace FalconEDA.App.Services;
 /// <summary>The design a ULP runs on: the board or schematic of the editor it is started from, and its other half.</summary>
 public sealed class UlpContext
 {
-    /// <summary>The kind of editor: "BRD" or "SCH" (as script sections say it).</summary>
+    /// <summary>The kind of editor: BRD, SCH, LBR, DEV, PAC or SYM (as script sections say it).</summary>
     public required string Kind { get; init; }
     public Board? Board { get; init; }
     public string? BoardPath { get; init; }
@@ -30,6 +30,12 @@ public sealed class UlpContext
     public string? SchematicPath { get; init; }
     public GridSettings? SchematicGrid { get; init; }
     public int Sheet { get; init; }
+
+    /// <summary>In a library: the library, and the device set, package or symbol being edited.</summary>
+    public UlpObject? Library { get; init; }
+    public UlpObject? DeviceSet { get; init; }
+    public UlpObject? Package { get; init; }
+    public UlpObject? Symbol { get; init; }
     public string? DesignFolder { get; init; }
 }
 
@@ -110,10 +116,10 @@ internal sealed class AppUlpHost : IUlpHost
     public UlpObject? Board => _context.Kind == "BRD" ? _board.Value : null;
     public UlpObject? Schematic => _context.Kind == "SCH" ? _schematic.Value?.Object : null;
     public UlpObject? Sheet => _context.Kind == "SCH" && _schematic.Value is { } s && _context.Schematic!.Sheets.Count > _context.Sheet ? s.Sheet(_context.Sheet) : null;
-    public UlpObject? Library => null;
-    public UlpObject? DeviceSet => null;
-    public UlpObject? Package => null;
-    public UlpObject? Symbol => null;
+    public UlpObject? Library => _context.Library;
+    public UlpObject? DeviceSet => _context.DeviceSet;
+    public UlpObject? Package => _context.Package;
+    public UlpObject? Symbol => _context.Symbol;
     public UlpObject? ProjectBoard => _board.Value;
     public UlpObject? ProjectSchematic => _schematic.Value?.Object;
 

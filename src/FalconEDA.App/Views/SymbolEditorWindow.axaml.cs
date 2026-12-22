@@ -46,6 +46,12 @@ public partial class SymbolEditorWindow : Window
 
         var vm = new SymbolEditorViewModel(library.Open(kind, symbol), library.Name);
         DataContext = vm;
+        // RUN: a ULP on what is on this sheet now; what it hands back runs here.
+        var settings = FalconEDA.App.Services.AppSettings.Load();
+        vm.Editor.ScriptFolders = settings.ScriptFolders;
+        vm.Editor.UlpFolders = settings.UlpFolders;
+        vm.Editor.RunUlp = (name, arguments, execute) => FalconEDA.App.Services.UlpRunner.Run(this, settings,
+            FalconEDA.App.Services.LibraryUlp.ForSheet(library, symbol, vm.Editor.Sheet), name, arguments, execute, text => vm.Status = text);
         EditorView.CursorMoved += p => vm.UpdateCoordinates(p);
         vm.Editor.TextRequested += async () => await AskTextAsync(vm);
         vm.Editor.TextInputRequested += async (title, prompt, text, answer) =>
@@ -114,6 +120,26 @@ public partial class SymbolEditorWindow : Window
     }
 
     /// <summary>Visible layers: the board layers of a package, the schematic layers of a symbol.</summary>
+    // Run ULP...: a ULP picked, RUN with it.
+    private async void OnRunUlp(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not SymbolEditorViewModel vm)
+            return;
+        var said = await FalconEDA.App.Services.LibraryUlp.PickAndRunAsync(this,
+            () => FalconEDA.App.Services.LibraryUlp.ForSheet(_library, _symbol, vm.Editor.Sheet),
+            line =>
+            {
+                var result = "";
+                foreach (var command in FalconEDA.Commands.CommandParser.Parse(line))
+                    result = FalconEDA.Commands.CommandExecutor.Execute(vm.Editor, command);
+                return result;
+            },
+            text => vm.Status = text);
+        if (said is not null)
+            vm.Status = said;
+        CommandBox.Focus();
+    }
+
     private async void OnLayers(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { } vm)

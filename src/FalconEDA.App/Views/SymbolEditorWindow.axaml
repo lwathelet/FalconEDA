@@ -95,6 +95,9 @@
                     <Path Data="M12,2 L22,6 L12,10 L2,6 Z" Fill="#FFC9C9" Stroke="#C92A2A" StrokeThickness="1.2" StrokeJoin="Round" />
                 </Canvas>
             </Button>
+            <Button Classes="palette" ToolTip.Tip="Run a ULP on this symbol or package (RUN)" Click="OnRunUlp">
+                <TextBlock Text="ULP" FontSize="10" FontWeight="Bold" Foreground="#E67700" VerticalAlignment="Center" />
+            </Button>
             <Border Width="1" Margin="6,4" Background="#CED4DA" />
             <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsSymbol}">
             <TextBlock Text="Pin:" VerticalAlignment="Center" FontWeight="SemiBold" />

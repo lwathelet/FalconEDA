@@ -85,6 +85,12 @@ public sealed class DeviceEditorWindow : Window
         toolbar.Children.Add(Button("Save", "Save the library (Ctrl+S)", SaveAsync));
         toolbar.Children.Add(Button("Undo", "Undo (Ctrl+Z)", () => { Step(_document.Undo(), "Undone"); return Task.CompletedTask; }));
         toolbar.Children.Add(Button("Redo", "Redo (Ctrl+Y)", () => { Step(_document.Redo(), "Redone"); return Task.CompletedTask; }));
+        toolbar.Children.Add(Button("Run ULP...", "Run a User Language program on this device (deviceset(D) and library(L) in it)", async () =>
+        {
+            if (await FalconEDA.App.Services.LibraryUlp.PickAndRunAsync(this, () => FalconEDA.App.Services.LibraryUlp.ForDeviceSet(_document, _name),
+                    FalconEDA.App.Services.LibraryUlp.NoCommands, text => _status.Text = text) is { } said)
+                _status.Text = said;
+        }));
         toolbar.Children.Add(new Border { Width = 1, Background = Brushes.LightGray, Margin = new Thickness(4, 2) });
         toolbar.Children.Add(Label("Prefix:"));
         toolbar.Children.Add(_prefix);
