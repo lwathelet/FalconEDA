@@ -24,6 +24,7 @@
     <ProjectReference Include="..\..\src\FalconEDA.Core\FalconEDA.Core.csproj" />
     <ProjectReference Include="..\..\src\FalconEDA.IO\FalconEDA.IO.csproj" />
     <ProjectReference Include="..\..\src\FalconEDA.Commands\FalconEDA.Commands.csproj" />
+    <ProjectReference Include="..\..\src\FalconEDA.Ulp\FalconEDA.Ulp.csproj" />
   </ItemGroup>
 
 </Project>

@@ -383,6 +383,12 @@ public partial class MainViewModel : ViewModelBase
 
     private void Execute(string text)
     {
+        // GRID alone opens the grid window; GRID; shows or hides the grid, as in Eagle.
+        if (text.Trim().Equals("GRID", StringComparison.OrdinalIgnoreCase))
+        {
+            Editor.RequestGrid();
+            return;
+        }
         try
         {
             foreach (var command in CommandParser.Parse(text))

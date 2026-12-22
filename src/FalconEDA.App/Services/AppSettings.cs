@@ -14,6 +14,22 @@ public sealed class AppSettings
     /// <summary>Folders with library files (.lbr). Only local folders: FalconEDA has no cloud libraries.</summary>
     public List<string> LibraryFolders { get; set; } = new() { @"C:\Wattlet\R&D\eagle\lbr" };
 
+    /// <summary>Folders SCRIPT looks in for scripts (.scr), after the design's own folder.</summary>
+    public List<string> ScriptFolders { get; set; } = DefaultFolders("scripts");
+
+    /// <summary>Folders RUN looks in for ULPs (.ulp), after the design's own folder.</summary>
+    public List<string> UlpFolders { get; set; } = DefaultFolders("ulps");
+
+    /// <summary>What ULPs keep between runs (cfgset/cfgget).</summary>
+    public Dictionary<string, string> UlpConfig { get; set; } = new();
+
+    // Documents\EAGLE\scripts or ulps, where Eagle keeps the user's own, when it is there.
+    private static List<string> DefaultFolders(string name)
+    {
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "EAGLE", name);
+        return Directory.Exists(folder) ? [folder] : [];
+    }
+
     /// <summary>How the editors behave and what they show (Options, Settings).</summary>
     public FalconEDA.Commands.EditorOptions Editor { get; set; } = new();
 
@@ -26,7 +42,7 @@ public sealed class AppSettings
     public static List<KeyAssignment> DefaultAssignments() =>
     [
         new() { Key = "F5", Command = "WINDOW FIT" },
-        new() { Key = "F6", Command = "GRID" },
+        new() { Key = "F6", Command = "GRID;" },
         new() { Key = "F7", Command = "MOVE" },
         new() { Key = "F8", Command = "SPLIT" },
         new() { Key = "F9", Command = "UNDO" },

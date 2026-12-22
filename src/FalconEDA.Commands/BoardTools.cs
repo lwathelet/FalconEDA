@@ -102,11 +102,56 @@ public sealed partial class BoardEditor
 
     public void StartSplit() => Use(new BoardSplitTool(this));
 
-    public void StartRipupSignal() => Use(new BoardClickTool(this, "RIPUP SIGNAL: click a track, via or pad; all of its signal's tracks and vias become airwires.", p =>
-        SignalAt(p) is { } signal ? () => Board.RipupSignal(signal) : NothingNow("No signal there.")));
+    public void StartRipupSignal()
+    {
+        RipupMode = RipupMode.Signal;
+        StartRipup();
+    }
 
     /// <summary>RIPUP of everything: all tracks and vias of all signals.</summary>
     public void RipupAll() => Edit(Board.RipupAll);
+
+    /// <summary>RIPUP @ ;: every copper polygon back to its outline (RATSNEST pours them again).</summary>
+    public string RipupAllPolygons()
+    {
+        var count = 0;
+        Edit(() => count = Board.Unpour(Board.Signals));
+        return count == 0 ? "No polygon is poured." : $"{count} polygon(s) back to their outline (RATSNEST pours them again).";
+    }
+
+    /// <summary>
+    /// RIPUP with names, as Eagle takes it: RIPUP GND VCC (those signals), RIPUP ! GND VCC (all but those),
+    /// RIPUP ; (all), and with @ first the same for the signals' polygons (back to their outline). Names may hold * and ?.
+    /// </summary>
+    public string RipupNamed(IReadOnlyList<string> args)
+    {
+        var words = args.SelectMany(a => a.Length > 1 && a[0] is '!' or '@' ? new[] { a[..1], a[1..] } : [a]).ToList();
+        var polygons = words.Remove("@");
+        var except = words.Remove("!");
+        var names = words.Where(w => w.Length > 0).ToList();
+        bool Matches(Signal s) => names.Any(n => System.Text.RegularExpressions.Regex.IsMatch(s.Name,
+            "^" + System.Text.RegularExpressions.Regex.Escape(n).Replace("\\*", ".*").Replace("\\?", ".") + "$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        var unknown = except ? [] : names.Where(n => !n.Contains('*') && !n.Contains('?') && !Board.Signals.Any(s => s.Name.Equals(n, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (unknown.Count > 0)
+            throw new CommandException($"There is no signal {string.Join(", ", unknown)}.");
+        var signals = Board.Signals.Where(s => names.Count == 0 || Matches(s) != except).ToList();
+        if (polygons)
+        {
+            var count = 0;
+            Edit(() => count = Board.Unpour(signals));
+            return count == 0 ? "No poured polygon there." : $"{count} polygon(s) back to their outline (RATSNEST pours them again).";
+        }
+        var tracks = signals.Sum(s => s.Wires.Count(w => w.Layer is >= 1 and <= 16) + s.Vias.Count);
+        Edit(() =>
+        {
+            foreach (var signal in signals)
+                Board.RipupSignal(signal);
+        });
+        return names.Count == 0 && !except
+            ? $"All tracks and vias ripped up ({tracks}; UNDO brings them back)."
+            : $"{signals.Count} signal(s) ripped up ({tracks} tracks and vias).";
+    }
 
     public void StartShow() => Use(new BoardClickTool(this, "SHOW: click a track, via, pad or part to see all of it.", Show));
 
@@ -338,6 +383,18 @@ public sealed partial class BoardEditor
         if (!Copper(polygon.Layer))
         {
             Edit(() => Board.Plain.Polygons.Add(polygon));
+            return;
+        }
+        // Named in the command (POLYGON 'GND' (...)): that signal, made if it is new.
+        if (_pendingPolygonSignal is { Length: > 0 } named)
+        {
+            Edit(() =>
+            {
+                var owner = Board.Signals.FirstOrDefault(s => s.Name.Equals(named, StringComparison.OrdinalIgnoreCase));
+                if (owner is null)
+                    Board.Signals.Add(owner = new Signal { Name = named });
+                owner.Polygons.Add(polygon);
+            });
             return;
         }
         var names = Board.Signals.Select(s => s.Name).OrderBy(n => n is "GND" ? 0 : 1).ThenBy(n => n, NaturalOrder.Instance).ToList();

@@ -13,6 +13,15 @@ public sealed class Editor
 
     public Schematic Schematic { get; private set; } = Schematic.CreateNew();
     public string? FilePath { get; private set; }
+
+    /// <summary>Where SCRIPT looks for scripts after the design's own folder.</summary>
+    public IReadOnlyList<string> ScriptFolders { get; set; } = [];
+
+    /// <summary>Where RUN looks for ULPs after the design's own folder.</summary>
+    public IReadOnlyList<string> UlpFolders { get; set; } = [];
+
+    /// <summary>Runs a ULP (RUN); set by the app.</summary>
+    public UlpRun? RunUlp { get; set; }
     public int SheetIndex { get; private set; }
     public Sheet Sheet => Schematic.Sheets[SheetIndex];
 
@@ -118,6 +127,11 @@ public sealed class Editor
     public event Action<string?, string?>? AssignRequested;
 
     public void RequestAssign(string? key, string? command) => AssignRequested?.Invoke(key, command);
+
+    /// <summary>Raised by GRID typed alone: the app shows the grid window.</summary>
+    public event Action? GridRequested;
+
+    public void RequestGrid() => GridRequested?.Invoke();
 
     /// <summary>Raised by RENUMBER without options: the app shows the renumber window.</summary>
     public event Action? RenumberRequested;

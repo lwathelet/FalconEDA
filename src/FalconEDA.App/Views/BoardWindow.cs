@@ -183,6 +183,42 @@ public sealed class BoardWindow : Window
         new("M12,14 V3 M8,7 L12,3 L16,7", null, "#2B6CB0", 2),
     ];
 
+    // RIPUP's modes: copper that stays solid, what becomes an airwire dashed.
+    private static readonly Part[] RipupDefaultIcon =
+    [
+        new("M1,17 H6 V22 H1 Z M18,17 H23 V22 H18 Z", "#C92A2A"), new("M6,19.5 H10 M14,19.5 H18", null, "#C46A35", 2.4),
+        new("M10,19.5 H14", null, "#E0A800", 1.4, "1.5,1"), new("M12,15 V4 M9,7 L12,4 L15,7", null, "#2B6CB0", 1.8),
+    ];
+    private static readonly Part[] RipupSignalIcon =
+    [
+        new("M1,3 H6 V8 H1 Z M18,3 H23 V8 H18 Z M1,17 H6 V22 H1 Z M18,17 H23 V22 H18 Z", "#C92A2A"),
+        new("M6,5.5 H18 M6,19.5 H18 M3.5,8 V17", null, "#E0A800", 1.4, "2,1.5"),
+    ];
+    private static readonly Part[] RipupConnectedIcon =
+    [
+        new("M1,17 H6 V22 H1 Z M18,3 H23 V8 H18 Z M18,17 H23 V22 H18 Z", "#C92A2A"),
+        new("M6,19.5 H12 L18,5.5", null, "#E0A800", 1.4, "2,1.5"), new("M12,19.5 H18", null, "#C46A35", 2.4),
+    ];
+    private static readonly Part[] RipupLayerIcon =
+    [
+        new("M1,17 H6 V22 H1 Z M18,17 H23 V22 H18 Z", "#C92A2A"), new("M6,19.5 H11", null, "#E0A800", 1.4, "2,1.5"),
+        new("M13,19.5 H18", null, "#2B6CB0", 2.4), new("M12,19.5 m-2,0 a2,2 0 1 0 4,0 a2,2 0 1 0 -4,0", "#2F9E44"),
+        new("M4,3 H20 M4,8 H20", null, "#7A7A7A", 1.2), new("M4,5.5 H20", null, "#C46A35", 2),
+    ];
+    private static readonly Part[] RipupBetweenIcon =
+    [
+        new("M1,8 H8 V18 H1 Z M16,8 H23 V18 H16 Z", null, "#C92A2A", 1.6), new("M8,13 H16", null, "#E0A800", 1.4, "2,1.5"),
+        new("M4.5,3 V7 M19.5,3 V7", null, "#2B6CB0", 1.8),
+    ];
+    private static readonly Part[] RipupAllIcon =
+    [
+        new("M2,4 H22 M2,10 H22 M2,16 H22 M2,22 H22", null, "#E0A800", 1.4, "2,1.5"),
+    ];
+    private static readonly Part[] RipupPolygonsIcon =
+    [
+        new("M3,4 H21 V20 H3 Z", null, "#C46A35", 1.6, "2,1.5"),
+    ];
+
     private readonly BoardDocument _document;
     private readonly BoardEditor _editor;
     private readonly EditorCanvas _canvas = new();
@@ -206,6 +242,7 @@ public sealed class BoardWindow : Window
     private Button _walkaround = null!;
     private Button _push = null!;
     private Button _pushVias = null!;
+    private bool _showingSizes;
     private Button _loopRemoval = null!;
     private readonly ComboBox _viaShape = new() { ItemsSource = new[] { "round", "square", "octagon" }, SelectedIndex = 0, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBox _diameter = new() { Width = 60, VerticalAlignment = VerticalAlignment.Center, Text = "auto" };
@@ -253,6 +290,9 @@ public sealed class BoardWindow : Window
             Save(raise: false);
     }
 
+    /// <summary>The schematic open with this board, if any (for ULPs that read both: project.schematic).</summary>
+    public Func<(FalconEDA.Core.Schematic Schematic, string Path)?>? LinkedSchematic { get; set; }
+
     /// <summary>The switch button: show the schematic of this board. The answer is a message to show, or null.</summary>
     public event Func<Task<string?>>? SchematicRequested;
 
@@ -265,7 +305,26 @@ public sealed class BoardWindow : Window
         _document = document;
         _settings = settings;
         _options = settings?.Editor ?? new FalconEDA.Commands.EditorOptions();
-        _editor = new BoardEditor(document.Board, document.Grid) { Options = _options };
+        _editor = new BoardEditor(document.Board, document.GridSettings) { Options = _options };
+        // SCRIPT and RUN: the board's folder first, then the folders set.
+        _editor.DesignFolder = System.IO.Path.GetDirectoryName(FilePath);
+        _editor.ScriptFolders = settings?.ScriptFolders ?? [];
+        _editor.UlpFolders = settings?.UlpFolders ?? [];
+        _editor.RunUlp = (name, arguments, execute) => FalconEDA.App.Services.UlpRunner.Run(this, _settings ?? new FalconEDA.App.Services.AppSettings(),
+            new FalconEDA.App.Services.UlpContext
+            {
+                Kind = "BRD",
+                Board = _document.Board,
+                BoardPath = FilePath,
+                BoardGrid = _editor.GridSettings,
+                Schematic = LinkedSchematic?.Invoke()?.Schematic,
+                SchematicPath = LinkedSchematic?.Invoke()?.Path,
+                DesignFolder = System.IO.Path.GetDirectoryName(FilePath),
+            },
+            name, arguments, execute, text =>
+            {
+                _message.Text = text;
+            });
         _canvas.Options = _options;
         _layers = document.Board.Layers.Where(l => l.Number is >= 1 and <= 52 or >= 100).ToList();
         _copper = document.Board.Layers.Where(l => l.Number is >= 1 and <= 16).Select(l => l.Number).ToList();
@@ -347,6 +406,11 @@ public sealed class BoardWindow : Window
         var menu = new Menu();
         menu.Items.Add(Top("_File",
             Item("_Save", Save, "Ctrl+S"),
+            Item("Save _as...", async () => await SaveAsAsync()),
+            new Separator(),
+            Item("E_xecute script...", async () => await PickAndRunAsync("Execute script", "Scripts", "*.scr", "SCRIPT")),
+            Item("_Run ULP...", async () => await PickAndRunAsync("Run ULP", "User Language programs", "*.ulp", "RUN")),
+            new Separator(),
             Item("S_chematic", async () => await SwitchToSchematicAsync()),
             new Separator(),
             Item("_Close", Close)));
@@ -365,9 +429,14 @@ public sealed class BoardWindow : Window
                 Item("_Layer of tracks (Layer box)", _editor.StartChangeLayer),
                 Item("_Drill of vias (Drill box)", _editor.StartChangeDrill)),
             Top("Rip_up",
-                Item("A track's _run", _editor.StartRipup),
-                Item("A whole _signal", _editor.StartRipupSignal),
-                Item("_All tracks and vias...", async () => await RipupAllAsync()))));
+                Item("The _track or via clicked", () => Ripup(RipupMode.Default)),
+                Item("A whole _signal", () => Ripup(RipupMode.Signal)),
+                Item("_Connected copper (up to the pads)", () => Ripup(RipupMode.Connected)),
+                Item("Connected copper on the _same layer", () => Ripup(RipupMode.ConnectedLayer)),
+                Item("_Between two parts", () => Ripup(RipupMode.Between)),
+                new Separator(),
+                Item("_All tracks and vias...", async () => await RipupAllAsync()),
+                Item("All _polygons to their outline", () => _message.Text = _editor.RipupAllPolygons()))));
         menu.Items.Add(Top("_Draw",
             ToolItem("Route"), ToolItem("Via"),
             new Separator(),
@@ -461,7 +530,10 @@ public sealed class BoardWindow : Window
         _bend.SelectionChanged += (_, _) =>
         {
             if (_bend.SelectedItem is ViewModels.BendOption option)
+            {
                 _editor.Bend = option.Bend;
+                (_editor.Tool as RouteTool)?.Replan();
+            }
         };
         ToolTip.SetTip(_bend, "How ROUTE bends between clicks");
         ToolTip.SetTip(_layer, "The copper layer ROUTE draws on; right-click while routing places a via and changes side");
@@ -471,13 +543,29 @@ public sealed class BoardWindow : Window
         _walkaround = Icon(WalkaroundIcon, "ROUTE walks around obstacles: the track finds its way round other signals, keeping the clearances", () => { });
         _push = Icon(PushIcon, "ROUTE pushes obstacles: other signals' tracks in the way move aside; pads, vias and holes are walked round", () => { });
         _pushVias = Icon(PushViasIcon, "ROUTE pushes tracks and vias: other signals' tracks and vias in the way move aside (a via's tracks follow it); pads and holes are walked round", () => { });
+        // RIPUP's modes, shown while RIPUP runs (right-click on the board goes to the next).
+        foreach (var (mode, icon, tip) in new (RipupMode, Part[], string)[]
+        {
+            (RipupMode.Default, RipupDefaultIcon, "RIPUP the track or via clicked; a polygon clicked shows its outline only"),
+            (RipupMode.Signal, RipupSignalIcon, "RIPUP the whole signal of what is clicked"),
+            (RipupMode.Connected, RipupConnectedIcon, "RIPUP connected copper: the run through what is clicked, up to the pads"),
+            (RipupMode.ConnectedLayer, RipupLayerIcon, "RIPUP connected copper on the same layer: the run on the clicked track's layer (vias stay)"),
+            (RipupMode.Between, RipupBetweenIcon, "RIPUP between parts: click two parts; the tracks joining them go"),
+        })
+        {
+            var button = Icon(icon, tip, () => Ripup(mode));
+            _ripupModes[mode] = button;
+            _ripupBar.Children.Add(button);
+        }
+        _ripupBar.Children.Add(Icon(RipupAllIcon, "RIPUP all signals (asks first)", async () => await RipupAllAsync()));
+        _ripupBar.Children.Add(Icon(RipupPolygonsIcon, "RIPUP all polygons: back to their outline until RATSNEST pours them", () => _message.Text = _editor.RipupAllPolygons()));
         _loopRemoval = Icon(LoopIcon, "Loop removal: a route joining two points already joined takes the old tracks out", () => { });
         var parameters = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 2), Spacing = 6 };
         parameters.Children.AddRange(
         [
             Label("Layer:"), _layer,
             Icon(LayersIcon, "Visible layers (DISPLAY)", async () => await LayersAsync()),
-            _ignore, _walkaround, _push, _pushVias, _loopRemoval,
+            _ignore, _walkaround, _push, _pushVias, _loopRemoval, _ripupBar,
             Label("Width:"), _width, Label("Bend:"), _bend, Label("Radius:"), _radius,
             Label("Via:"), _viaShape, Label("Drill:"), _drill, Label("Diameter:"), _diameter,
             Label("Text size:"), _size,
@@ -498,12 +586,26 @@ public sealed class BoardWindow : Window
         _layer.SelectedIndex = Math.Max(0, _layerNumbers.IndexOf(_editor.Layer));
         _layer.SelectionChanged += (_, _) =>
         {
-            if (_layer.SelectedIndex >= 0)
+            if (_layer.SelectedIndex >= 0 && _editor.Layer != _layerNumbers[_layer.SelectedIndex])
+            {
                 _editor.Layer = _layerNumbers[_layer.SelectedIndex];
+                (_editor.Tool as RouteTool)?.Replan();
+            }
         };
         _width.Text = Mm(_editor.Width);
         _drill.Text = Mm(_editor.Drill);
-        _width.LostFocus += (_, _) => _width.Text = Mm(_editor.Width = Parse(_width.Text, _editor.Width));
+        _width.LostFocus += (_, _) => _width.Text = Mm(_editor.Width);
+        // Taken as it is typed: the track being routed changes width at once.
+        _width.TextChanged += (_, _) =>
+        {
+            if (_showingSizes || !_width.IsFocused)
+                return;
+            var width = Parse(_width.Text, 0);
+            if (width <= 0 || Math.Abs(width - _editor.Width) < 1e-9)
+                return;
+            _editor.Width = width;
+            (_editor.Tool as RouteTool)?.Replan(widthTyped: true);
+        };
         _drill.LostFocus += (_, _) => _drill.Text = Mm(_editor.Drill = Parse(_drill.Text, _editor.Drill));
         // ROUTE's choices, as in the route toolbar: how obstacles are met, loop removal, corner radius, the vias.
         _diameter.LostFocus += (_, _) =>
@@ -516,6 +618,7 @@ public sealed class BoardWindow : Window
         {
             _editor.CornerRadius = double.TryParse(_radius.Text?.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var r) && r >= 0 ? r : _editor.CornerRadius;
             _radius.Text = Mm(_editor.CornerRadius);
+            (_editor.Tool as RouteTool)?.Replan();
         };
         _viaShape.SelectionChanged += (_, _) => _editor.ViaShape = _viaShape.SelectedIndex switch { 1 => PadShape.Square, 2 => PadShape.Octagon, _ => PadShape.Round };
         void Mode(RouteMode mode)
@@ -581,7 +684,14 @@ public sealed class BoardWindow : Window
         };
         var commandRow = new DockPanel { Margin = new Thickness(4, 0, 4, 2) };
         var coordinates = new TextBlock { MinWidth = 170, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0) };
-        _canvas.PreviewCursorMoved += p => coordinates.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, "({0:0.###} {1:0.###}) mm", p.X, p.Y);
+        // As typed commands read them: the grid and the cursor in the grid's unit (the corner keeps mm).
+        _canvas.PreviewCursorMoved += p =>
+        {
+            var grid = _editor.GridSettings;
+            var unit = grid.Unit.ToMm();
+            coordinates.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.####} {1} ({2:0.###} {3:0.###})",
+                grid.Size, grid.Unit.Name(), p.X / unit, p.Y / unit);
+        };
         DockPanel.SetDock(coordinates, Dock.Left);
         commandRow.Children.Add(coordinates);
         commandRow.Children.Add(_command);
@@ -595,6 +705,7 @@ public sealed class BoardWindow : Window
         Content = root;
 
         _canvas.PreviewSnap = _editor.Snap;
+        _canvas.PreviewGrid = _editor.GridSettings;
         _canvas.PreviewCursorMoved += p => _cursor.Text = string.Format(CultureInfo.InvariantCulture, "({0:0.000} {1:0.000}) mm", p.X, p.Y);
         _canvas.PreviewClicked += p =>
         {
@@ -617,6 +728,16 @@ public sealed class BoardWindow : Window
                 _liveTimer.Start();
             }
         };
+        _editor.GridRequested += async () =>
+        {
+            var grid = await new GridDialog(_editor.GridSettings, FalconEDA.Core.GridSettings.BoardDefault()).ShowDialog<FalconEDA.Core.GridSettings?>(this);
+            if (grid is not null)
+            {
+                _editor.GridSettings.CopyFrom(grid);
+                _canvas.InvalidateVisual();
+            }
+            _command.Focus();
+        };
         _editor.AssignRequested += async (key, command) =>
         {
             if (key is null)
@@ -632,8 +753,10 @@ public sealed class BoardWindow : Window
         // Auto route width and drill: the boxes show what ROUTE set.
         _editor.SizesChanged += () =>
         {
+            _showingSizes = true;
             _width.Text = Mm(_editor.Width);
             _drill.Text = Mm(_editor.Drill);
+            _showingSizes = false;
         };
         SettingsDialog.Applied += Redraw;
         Closed += (_, _) => SettingsDialog.Applied -= Redraw;
@@ -776,15 +899,41 @@ public sealed class BoardWindow : Window
         var board = _document.Board;
         _airwires = Ratsnest.Build(board);
         _canvas.PreviewTool = _editor.Tool;
-        _canvas.ShowPreview(SheetView.OfGraphics(BoardView.Build(board, _airwires, marks: _options.BoardMarks())), board.Layers, fit);
+        // While routing pushes others aside, the board is drawn with the pushes made: the pushed tracks and vias show
+        // where they go, not where they were.
+        var pushes = (_editor.Tool as RouteTool)?.PreviewPushes ?? [];
+        // Put back exactly as it was afterwards, the tracks in their order.
+        var tracks = pushes.Select(p => p.Signal).Distinct().Select(s => (Signal: s, Wires: s.Wires.ToList())).ToList();
+        var vias = pushes.Where(p => p.Moved is not null).Select(p => (p.Moved!.Value.Via, p.Moved.Value.Via.Position)).ToList();
+        Graphics view;
+        TrackPusher.Apply(pushes);
+        try
+        {
+            view = BoardView.Build(board, _airwires, marks: _options.BoardMarks());
+        }
+        finally
+        {
+            foreach (var (signal, wires) in tracks)
+            {
+                signal.Wires.Clear();
+                signal.Wires.AddRange(wires);
+            }
+            foreach (var (via, at) in vias)
+                via.Position = at;
+        }
+        _canvas.ShowPreview(SheetView.OfGraphics(view), board.Layers, fit);
         var unrouted = _airwires.Select(a => a.Signal).Distinct().Count();
         _status.Text = $"{board.Elements.Count} parts, {board.Signals.Count} signals: "
             + (_airwires.Count == 0 ? "all routed." : $"{_airwires.Count} connection(s) not routed, in {unrouted} signal(s) ({string.Join(", ", _airwires.Select(a => a.Signal).Distinct().Take(6))}{(unrouted > 6 ? ", ..." : "")}).")
             + (_live.Count == 0 ? "" : $" Live DRC: {_live.Count} problem(s) in what you changed, e.g. {_live[0].Text}");
 
         // The tool buttons, layer and undo follow the editor (a right-click while routing changes the layer).
+        _ripupBar.IsVisible = _editor.Tool is BoardRipupTool;
+        foreach (var (mode, button) in _ripupModes)
+            button.Classes.Set("on", mode == _editor.RipupMode);
         var active = _editor.Tool switch
         {
+            BoardRipupTool => "Ripup",
             BoardMoveTool => "Move",
             RouteTool => "Route",
             BoardSplitTool => "Split",
@@ -819,7 +968,67 @@ public sealed class BoardWindow : Window
         }
     }
 
-    private void UpdateTitle() => Title = $"FalconEDA board - {_document.Board.Name}{(_document.IsModified ? " *" : "")}";
+    private void UpdateTitle() => Title = $"FalconEDA board - {System.IO.Path.GetFileNameWithoutExtension(_document.Path)}{(_document.IsModified ? " *" : "")}";
+
+    /// <summary>The board's file.</summary>
+    public string FilePath => System.IO.Path.GetFullPath(_document.Path);
+
+    /// <summary>Saved under another name: the old full path and the new one.</summary>
+    public event Action<string, string>? SavedAs;
+
+    /// <summary>
+    /// Saves the board under another name (the schematic's Save As takes its board along): from now on the window
+    /// is that file. False if it could not be saved.
+    /// </summary>
+    public bool SaveAs(string path)
+    {
+        var old = FilePath;
+        try
+        {
+            _document.IsModified = _editor.IsModified;
+            _document.Save(path);
+            _editor.IsModified = _document.IsModified = false;
+            UpdateTitle();
+            _message.Text = $"Saved {_document.Path}";
+            _editor.DesignFolder = System.IO.Path.GetDirectoryName(FilePath);
+            SavedAs?.Invoke(old, FilePath);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            _message.Text = "Could not save: " + ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Asks for a name and saves the board there; the schematic open with it is saved with the same name.</summary>
+    // File, Execute script / Run ULP: a file picked, then SCRIPT or RUN with it.
+    private async Task PickAndRunAsync(string title, string kind, string pattern, string command)
+    {
+        var folders = command == "RUN" ? _editor.UlpFolders : _editor.ScriptFolders;
+        var start = folders.FirstOrDefault(System.IO.Directory.Exists) ?? System.IO.Path.GetDirectoryName(FilePath);
+        var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = title,
+            SuggestedStartLocation = start is null ? null : await Avalonia.Platform.Storage.StorageProviderExtensions.TryGetFolderFromPathAsync(StorageProvider, start),
+            FileTypeFilter = [new Avalonia.Platform.Storage.FilePickerFileType(kind) { Patterns = [pattern] }],
+        });
+        if (files.Count > 0 && Avalonia.Platform.Storage.StorageProviderExtensions.TryGetLocalPath(files[0]) is { } path)
+            RunCommand($"{command} '{path}'");
+    }
+
+    private async Task SaveAsAsync()
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
+        {
+            Title = "Save board as",
+            SuggestedFileName = System.IO.Path.GetFileName(_document.Path),
+            DefaultExtension = "brd",
+            FileTypeChoices = [new Avalonia.Platform.Storage.FilePickerFileType("Eagle board") { Patterns = ["*.brd"] }],
+        });
+        if (file is not null && Avalonia.Platform.Storage.StorageProviderExtensions.TryGetLocalPath(file) is { } path)
+            SaveAs(path);
+    }
 
     private DrcWindow? _drc;
 
@@ -845,6 +1054,18 @@ public sealed class BoardWindow : Window
             FalconEDA.App.Services.Sounds.Failed(_options);
         }
         Draw(fit: false);
+    }
+
+    private readonly StackPanel _ripupBar = new() { Orientation = Orientation.Horizontal, Spacing = 2, IsVisible = false };
+    private readonly Dictionary<RipupMode, Button> _ripupModes = new();
+
+    // RIPUP in a mode: the tool starts (or goes on) with it.
+    private void Ripup(RipupMode mode)
+    {
+        _editor.RipupMode = mode;
+        if (_editor.Tool is not BoardRipupTool)
+            _editor.StartRipup();
+        _message.Text = _editor.Tool?.Prompt ?? "";
     }
 
     private async Task RipupAllAsync()

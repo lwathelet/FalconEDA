@@ -327,6 +327,7 @@ public class BoardToolsTests
     public void Undo_and_redo_keep_the_tool_for_the_next_click()
     {
         var (board, editor) = Open();
+        editor.RipupMode = RipupMode.Connected;
         editor.StartRipup();
         var ripup = editor.Tool;
         editor.Tool!.Click(new Point(19, 20), 0.2, 1);
@@ -589,8 +590,11 @@ public class BoardToolsTests
         editor.StartRoute();
         editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
         editor.Tool.Move(new Point(29.2, 10));
-        // The preview shows the new track and where B goes.
-        Assert.True(editor.Tool.Preview.Count > 1);
+        // The preview shows the new track, and the board is drawn with B where it goes (not where it was).
+        Assert.Single(editor.Tool.Preview);
+        var shown = Assert.Single(((RouteTool)editor.Tool).PreviewPushes);
+        Assert.Equal("B", shown.Signal.Name);
+        Assert.Contains(b.Wires, w => w.From.Y == 10.3 && w.To.Y == 10.3);
         editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
         var a = board.Signals.Single(s => s.Name == "A");
         var wire = Assert.Single(a.Wires);
@@ -601,6 +605,80 @@ public class BoardToolsTests
         editor.Undo();
         Assert.Empty(a.Wires);
         Assert.Contains(b.Wires, w => w.From.Y == 10.3 && w.To.Y == 10.3);
+    }
+
+    [Fact]
+    public void A_width_typed_while_routing_goes_to_the_track_being_drawn_even_below_the_net_class()
+    {
+        var (board, editor) = Crossing();
+        board.Signals.Single(s => s.Name == "T").Wires.Clear();
+        board.NetClasses.Add(new NetClass(1, "wide", Width: 0.5));
+        var a = board.Signals.Single(s => s.Name == "A");
+        a.Class = 1;
+        editor.Width = 0.2;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Move(new Point(20, 10));
+        Assert.All(editor.Tool.Preview, w => Assert.Equal(0.5, w.Width, 6));
+        editor.Width = 0.3;
+        ((RouteTool)editor.Tool).Replan(widthTyped: true);
+        Assert.All(editor.Tool.Preview, w => Assert.Equal(0.3, w.Width, 6));
+        editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
+        Assert.Equal(0.3, Assert.Single(a.Wires).Width, 6);
+    }
+
+    [Fact]
+    public void A_pushed_track_pushes_the_next_one_in_turn()
+    {
+        var (board, editor) = Crossing();
+        // B dips down to 0.3 mm above where A goes straight, and T runs just above B, as in a bus.
+        var b = board.Signals.Single(s => s.Name == "B");
+        var corners = new Point[] { new(9.2, 10), new(9.2, 14), new(14, 14), new(14, 10.3), new(26, 10.3), new(26, 14), new(30.8, 14), new(30.8, 10) };
+        b.Wires.AddRange(corners.Zip(corners.Skip(1), (x, y) => new Wire { From = x, To = y, Width = 0.2, Layer = 1 }));
+        var t = board.Signals.Single(s => s.Name == "T");
+        t.Wires.Clear();
+        var above = new Point[] { new(15, 20), new(15, 10.75), new(25, 10.75), new(25, 20) };
+        t.Wires.AddRange(above.Zip(above.Skip(1), (x, y) => new Wire { From = x, To = y, Width = 0.2, Layer = 1 }));
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind is "Clearance" or "Overlap");
+        editor.RouteMode = RouteMode.Push;
+        editor.Width = 0.2;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
+
+        var wire = Assert.Single(board.Signals.Single(s => s.Name == "A").Wires);
+        Assert.Equal((10.0, 10.0), (wire.From.Y, wire.To.Y));
+        Assert.DoesNotContain(t.Wires, w => w.From.Y == 10.75 && w.To.Y == 10.75);
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind is "Clearance" or "Overlap");
+        editor.Undo();
+        Assert.Contains(t.Wires, w => w.From.Y == 10.75 && w.To.Y == 10.75);
+    }
+
+    [Fact]
+    public void A_pushed_track_moves_a_via_in_its_way_when_vias_may_move()
+    {
+        var (board, editor) = Crossing();
+        // B dips down to 0.3 mm above where A goes straight; just above B's dip sits a via of T, with a track up.
+        var b = board.Signals.Single(s => s.Name == "B");
+        var corners = new Point[] { new(9.2, 10), new(9.2, 14), new(14, 14), new(14, 10.3), new(26, 10.3), new(26, 14), new(30.8, 14), new(30.8, 10) };
+        b.Wires.AddRange(corners.Zip(corners.Skip(1), (x, y) => new Wire { From = x, To = y, Width = 0.2, Layer = 1 }));
+        var t = board.Signals.Single(s => s.Name == "T");
+        t.Wires.Clear();
+        var via = new Via { Position = new Point(20, 11.0), Drill = 0.3 };
+        t.Vias.Add(via);
+        t.Wires.Add(new Wire { From = new Point(20, 11.0), To = new Point(20, 13), Width = 0.2, Layer = 1 });
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind is "Clearance" or "Overlap");
+        editor.RouteMode = RouteMode.PushVias;
+        editor.Width = 0.2;
+        editor.StartRoute();
+        editor.Tool!.Click(new Point(10.8, 10), 0.2, 1);
+        editor.Tool.Click(new Point(29.2, 10), 0.2, 1);
+
+        var wire = Assert.Single(board.Signals.Single(s => s.Name == "A").Wires);
+        Assert.Equal((10.0, 10.0), (wire.From.Y, wire.To.Y));
+        Assert.True(via.Position.Y > 11.01, $"via at {via.Position}");
+        Assert.Contains(t.Wires, w => w.From.DistanceTo(via.Position) < 1e-6 || w.To.DistanceTo(via.Position) < 1e-6);
+        Assert.DoesNotContain(Drc.Check(board), i => i.Kind is "Clearance" or "Overlap");
     }
 
     [Fact]

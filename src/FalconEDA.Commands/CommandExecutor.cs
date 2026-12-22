@@ -38,6 +38,8 @@ public static partial class CommandExecutor
         ["NAME"] = Name,
         ["NET"] = Net,
         ["PAD"] = PadCommand,
+        ["SCRIPT"] = Script,
+        ["RUN"] = RunCommand,
         ["HOLE"] = HoleCommand,
         ["SMD"] = SmdCommand,
         ["PAINT"] = PaintCommand,
@@ -75,6 +77,50 @@ public static partial class CommandExecutor
         if (name != "SHOW")
             editor.ClearHighlight();
         return Handlers[name](editor, Absolute(editor, command));
+    }
+
+    // SCRIPT name: the commands of a script file, the ones for schematics (SCH:) or for every editor.
+    private static string Script(Editor editor, Command command)
+    {
+        var name = command.Arguments switch
+        {
+            [WordArgument w, ..] => w.Value,
+            [TextArgument t, ..] => t.Value,
+            _ => throw new CommandException("SCRIPT wants a file name, e.g. SCRIPT mysettings.scr."),
+        };
+        var path = ScriptFile.Find(name, ".scr", editor.FilePath is { } file ? Path.GetDirectoryName(file) : null, editor.ScriptFolders)
+            ?? throw new CommandException($"There is no script {name}.");
+        return ScriptFile.Run(path, "SCH", line =>
+        {
+            var said = "";
+            foreach (var each in CommandParser.Parse(line))
+                said = Execute(editor, each);
+            return said;
+        });
+    }
+
+    // RUN name arguments: a ULP, run by the app.
+    private static string RunCommand(Editor editor, Command command)
+    {
+        var words = command.Arguments.Select(a => a switch
+        {
+            WordArgument w => w.Value,
+            TextArgument t => t.Value,
+            NumberArgument n => n.Value.ToString(CultureInfo.InvariantCulture),
+            CoordinateArgument c => $"({c.Value.X.ToString(CultureInfo.InvariantCulture)} {c.Value.Y.ToString(CultureInfo.InvariantCulture)})",
+            _ => "",
+        }).ToList();
+        if (words.Count == 0)
+            throw new CommandException("RUN wants the name of a ULP, e.g. RUN bom.");
+        if (editor.RunUlp is not { } run)
+            throw new CommandException("ULPs cannot be run here.");
+        return run(words[0], words.Skip(1).ToList(), line =>
+        {
+            var said = "";
+            foreach (var each in CommandParser.Parse(line))
+                said = Execute(editor, each);
+            return said;
+        });
     }
 
     // Relative (R dx dy) and polar (P distance angle) coordinates become plain ones, from the MARK, in the grid's unit.

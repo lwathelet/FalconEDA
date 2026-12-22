@@ -135,7 +135,7 @@ public sealed class RuleIllustration : Control
                 _g.DrawRectangle(Laminate, null, new Rect(0, 0, 155, 200));
                 _g.DrawLine(new Pen(Grey, 4), new Point(155, 15), new Point(155, 185));
                 Pad(110, 50, 20, 8, PadShape.Octagon);
-                Track(30, 100, 130, 100, 16);
+                Track(30, 100, 122, 100, 16); // its round end stops at the measuring line (x 130)
                 Track(60, 100, 60, 145, 16);
                 Smd(100, 125, 130, 150);
                 DimH(130, 155, 176, 30);

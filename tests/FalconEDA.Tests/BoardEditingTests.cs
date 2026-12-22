@@ -41,7 +41,7 @@ public class BoardEditingTests
         Assert.True(expected.DistanceTo(actual) < 1e-6, $"expected {expected}, got {actual}");
 
     [Fact]
-    public void Move_slides_a_track_segment_and_the_tracks_joined_to_it_stretch()
+    public void Move_slides_a_track_segment_along_the_track_it_joins_and_lays_a_45_degree_piece_from_a_via()
     {
         var board = EagleBoardReader.Read(XDocument.Parse(Text), "t");
         var editor = new BoardEditor(board, 0.1);
@@ -51,13 +51,82 @@ public class BoardEditingTests
         editor.Tool.Move(new Point(19.2, 22));
         editor.Tool.Click(new Point(19.2, 22), 0.2, 1);
         Near(new Point(9.2, 22), wires[1].From);
-        Near(new Point(29.2, 22), wires[1].To);
-        Near(new Point(9.2, 22), wires[0].To);           // the joined track stretched
+        Near(new Point(9.2, 22), wires[0].To);           // the joined track grew along its own line
         Near(new Point(9.2, 10), wires[0].From);         // its other end stays on the pad
+        Near(new Point(27.2, 22), wires[1].To);          // the via stays; a 45° piece runs from it to the track
+        Assert.Contains(wires, w => w.From.DistanceTo(new Point(29.2, 20)) < 1e-6 && w.To.DistanceTo(new Point(27.2, 22)) < 1e-6 && w.Layer == wires[1].Layer);
         Near(new Point(29.2, 20), wires[2].From);        // the bottom track (other layer) stays at the via
         Assert.True(editor.CanUndo);
         editor.Undo();
         Near(new Point(9.2, 20), B(board).Wires[1].From);
+    }
+
+    [Fact]
+    public void Move_puts_the_pointer_on_the_track_it_picks_up_and_the_track_follows_from_there()
+    {
+        var board = EagleBoardReader.Read(XDocument.Parse(Text), "t");
+        var editor = new BoardEditor(board, 0.1);
+        var wires = B(board).Wires;
+        editor.StartMove();
+        editor.Tool!.Click(new Point(19.23, 20.08), 0.2, 1);  // off the centre line of the top track
+        Near(new Point(19.2, 20), editor.Tool.TakePointerJump()!.Value);
+        Assert.Null(editor.Tool.TakePointerJump());         // once
+        editor.Tool.Move(new Point(19.2, 20));              // where the pointer went: nothing moves
+        Near(new Point(9.2, 20), wires[1].From);
+        editor.Tool.Move(new Point(19.2, 20.1));            // one grid step up
+        Near(new Point(9.2, 20.1), wires[1].From);
+        Near(new Point(29.1, 20.1), wires[1].To);           // 45° off the via
+        // Carried and drawn highlighted: the segment, the track its end slides along and the piece off the via.
+        var carried = editor.Tool.Carried;
+        Assert.Contains(wires[1], carried);
+        Assert.Contains(wires[0], carried);
+        Assert.Contains(carried, w => w.From.DistanceTo(new Point(29.2, 20)) < 1e-6);
+        Assert.Equal(3, carried.Count);
+        editor.Tool.Click(new Point(19.2, 20.1), 0.2, 1);
+        Assert.Empty(editor.Tool.Carried);
+    }
+
+    [Fact]
+    public void A_dragged_segment_snaps_onto_a_track_in_line_with_it_off_the_grid_when_the_mouse_comes_near()
+    {
+        var board = EagleBoardReader.Read(XDocument.Parse(Text), "t");
+        var editor = new BoardEditor(board, 0.508);          // 20 mil
+        var wires = B(board).Wires;
+        // Another track of the signal, in line with the top one but 0.836 below it: off the 20 mil steps.
+        var other = new Wire { From = new Point(40, 19.164), To = new Point(50, 19.164), Width = wires[1].Width, Layer = wires[1].Layer };
+        wires.Add(other);
+        editor.StartMove();
+        editor.Tool!.Click(new Point(19.304, 20), 0.2, 1);       // held at the grid point 19.812
+        editor.Tool.Move(new Point(19.304, 19.304));             // one step down: not near it yet
+        Near(new Point(9.2, 19.492), wires[1].From);
+        editor.Tool.Move(new Point(19.304, 19.1));               // the mouse near the other track: onto it
+        Near(new Point(9.2, 19.164), wires[1].From);
+        Assert.Contains(other, editor.Tool.Carried);             // and that track is highlighted with it
+        editor.Tool.Move(new Point(19.304, 19.0));               // still near it: stays
+        Near(new Point(9.2, 19.164), wires[1].From);
+        editor.Tool.Move(new Point(19.304, 18.4));               // away from it: back on the grid steps
+        Near(new Point(9.2, 18.476), wires[1].From);
+        Assert.DoesNotContain(other, editor.Tool.Carried);
+        editor.Tool.Move(new Point(19.304, 19.1));
+        editor.Tool.Click(new Point(19.304, 19.1), 0.2, 1);
+        Near(new Point(9.2, 19.164), wires[1].From);
+    }
+
+    [Fact]
+    public void A_dragged_segment_slides_along_a_45_degree_track_which_keeps_its_angle_and_far_end()
+    {
+        var board = EagleBoardReader.Read(XDocument.Parse(Text), "t");
+        var editor = new BoardEditor(board, 0.1);
+        var wires = B(board).Wires;
+        // Make the first track a diagonal: from (5.2, 16) up to the corner at (9.2, 20).
+        wires[0].From = new Point(5.2, 16);
+        editor.StartMove();
+        editor.Tool!.Click(new Point(19.2, 20), 0.2, 1);
+        editor.Tool.Move(new Point(19.2, 19));
+        editor.Tool.Click(new Point(19.2, 19), 0.2, 1);
+        Near(new Point(5.2, 16), wires[0].From);         // the far end stays
+        Near(new Point(8.2, 19), wires[0].To);           // the corner slid down the diagonal
+        Near(new Point(8.2, 19), wires[1].From);
     }
 
     [Fact]
@@ -151,6 +220,28 @@ public class BoardEditingTests
     }
 
     [Fact]
+    public void A_board_saved_under_another_name_is_the_same_bytes_and_a_file_it_replaces_is_kept()
+    {
+        var path = WriteTemp();
+        var other = WriteTemp();
+        File.WriteAllText(other, "older");
+        try
+        {
+            var document = BoardDocument.Load(path);
+            document.Save(other);
+            Assert.Equal(File.ReadAllBytes(path), File.ReadAllBytes(other));
+            Assert.Equal("older", File.ReadAllText(Path.ChangeExtension(other, ".b#1")));
+            Assert.Equal(other, document.Path);
+        }
+        finally
+        {
+            foreach (var p in new[] { path, other })
+                foreach (var file in Directory.GetFiles(Path.GetDirectoryName(p)!, Path.GetFileNameWithoutExtension(p) + ".*"))
+                    File.Delete(file);
+        }
+    }
+
+    [Fact]
     public void An_edited_board_is_saved_in_place_with_a_backup()
     {
         var path = WriteTemp();
@@ -193,10 +284,37 @@ public class BoardEditingTests
             var text = Text.Replace("<layers>", "<grid distance=\"0.025\" unitdist=\"inch\" unit=\"inch\"/>\n<layers>");
             File.WriteAllText(path, text);
             Assert.Equal(0.635, BoardDocument.Load(path).Grid, 6);
+
+            File.WriteAllText(path, Text.Replace("<layers>",
+                "<grid distance=\"1\" unitdist=\"mil\" unit=\"mil\" style=\"dots\" multiple=\"4\" display=\"no\" altdistance=\"5\" altunitdist=\"mil\" altunit=\"mil\"/>\n<layers>"));
+            var grid = BoardDocument.Load(path).GridSettings;
+            Assert.Equal((1.0, Unit.Mil, GridStyle.Dots, 4, false, 5.0, Unit.Mil), (grid.Size, grid.Unit, grid.Style, grid.Multiple, grid.Visible, grid.AltSize, grid.AltUnit));
         }
         finally
         {
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void Grid_alone_asks_for_the_grid_window_and_grid_with_a_semicolon_shows_or_hides_it()
+    {
+        var board = EagleBoardReader.Read(XDocument.Parse(Text), "t");
+        var editor = new BoardEditor(board, GridSettings.BoardDefault());
+        var asked = 0;
+        editor.GridRequested += () => asked++;
+        editor.Execute("grid");
+        Assert.Equal(1, asked);
+        Assert.True(editor.GridSettings.Visible);
+        editor.Execute("GRID;");
+        Assert.False(editor.GridSettings.Visible);
+        Assert.Equal(1, asked);
+        editor.Execute("GRID 0.5 mm dots on");
+        Assert.Equal((0.5, Unit.Mm, GridStyle.Dots, true), (editor.GridSettings.Size, editor.GridSettings.Unit, editor.GridSettings.Style, editor.GridSettings.Visible));
+        Assert.Equal(0.5, editor.Grid, 9);
+        editor.Execute("GRID mil");                         // a unit alone keeps the step
+        Assert.Equal(0.5 / 0.0254, editor.GridSettings.Size, 6);
+        editor.GridSettings.UseAlt = true;                  // Alt held: the alternative grid (25 mil)
+        Assert.Equal(0.635, editor.Grid, 9);
     }
 }

@@ -54,6 +54,9 @@
                 <MenuItem Header="_Save" InputGesture="Ctrl+S" Command="{Binding RunTextCommand}" CommandParameter="WRITE" />
                 <MenuItem Header="Save _As..." InputGesture="Ctrl+Shift+S" Click="OnSaveAs" />
                 <Separator />
+                <MenuItem Header="E_xecute script..." Click="OnExecuteScript" />
+                <MenuItem Header="_Run ULP..." Click="OnRunUlp" />
+                <Separator />
                 <MenuItem Header="Print pre_view..." Click="OnPrint" />
                 <MenuItem Header="_Print..." InputGesture="Ctrl+P" Click="OnPrint" />
                 <Separator />

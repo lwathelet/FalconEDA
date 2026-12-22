@@ -42,6 +42,26 @@ public partial class MainWindow : Window
             {
                 EditorView.Options = vm.Settings.Editor;
                 vm.SaveAsRequested += async () => await SaveAsAsync();
+                // SCRIPT and RUN: the schematic's folder first, then the folders set.
+                vm.Editor.ScriptFolders = vm.Settings.ScriptFolders;
+                vm.Editor.UlpFolders = vm.Settings.UlpFolders;
+                vm.Editor.RunUlp = (name, arguments, execute) =>
+                {
+                    var schematicPath = vm.Editor.FilePath is { } file ? System.IO.Path.GetFullPath(file) : null;
+                    var board = schematicPath is null ? null : _boards.Values.FirstOrDefault(b =>
+                        string.Equals(b.SchematicPath, schematicPath, StringComparison.OrdinalIgnoreCase));
+                    return UlpRunner.Run(this, vm.Settings, new UlpContext
+                    {
+                        Kind = "SCH",
+                        Schematic = vm.Editor.Schematic,
+                        SchematicPath = schematicPath ?? "untitled.sch",
+                        SchematicGrid = vm.Editor.Grid,
+                        Sheet = vm.Editor.SheetIndex,
+                        Board = board?.Board,
+                        BoardPath = board?.FilePath,
+                        DesignFolder = schematicPath is null ? null : System.IO.Path.GetDirectoryName(schematicPath),
+                    }, name, arguments, execute, text => vm.Status = text);
+                };
                 vm.Editor.AddDialogRequested += async filter => await ChoosePartAsync(filter);
                 vm.Editor.InfoRequested += async info =>
                 {
@@ -103,6 +123,17 @@ public partial class MainWindow : Window
                     if (!string.IsNullOrEmpty(command))
                         vm.Settings.KeyAssignments.Add(new KeyAssignment { Key = key, Command = command });
                     vm.Settings.Save();
+                };
+                vm.Editor.GridRequested += async () =>
+                {
+                    var grid = await new GridDialog(vm.Editor.Grid, FalconEDA.Core.GridSettings.SchematicDefault(),
+                        "Parts and nets meet on the 0.1 inch grid; keep the schematic on it.").ShowDialog<FalconEDA.Core.GridSettings?>(this);
+                    if (grid is not null)
+                    {
+                        vm.Editor.Grid.CopyFrom(grid);
+                        vm.Editor.NotifyChanged();
+                    }
+                    CommandBox.Focus();
                 };
                 vm.Editor.RenumberRequested += async () =>
                 {
@@ -388,6 +419,29 @@ public partial class MainWindow : Window
     // The board windows open, by file: switching to a board brings its window forward instead of opening it twice.
     private readonly Dictionary<string, BoardWindow> _boards = new(StringComparer.OrdinalIgnoreCase);
 
+    // File, Execute script / Run ULP: a file picked, then SCRIPT or RUN with it.
+    private async void OnExecuteScript(object? sender, RoutedEventArgs e) => await PickAndRunAsync("Execute script", "Scripts", "*.scr", "SCRIPT");
+
+    private async void OnRunUlp(object? sender, RoutedEventArgs e) => await PickAndRunAsync("Run ULP", "User Language programs", "*.ulp", "RUN");
+
+    private async Task PickAndRunAsync(string title, string kind, string pattern, string command)
+    {
+        if (ViewModel is not { } vm)
+            return;
+        var folders = command == "RUN" ? vm.Settings.UlpFolders : vm.Settings.ScriptFolders;
+        var start = folders.FirstOrDefault(System.IO.Directory.Exists)
+            ?? (vm.Editor.FilePath is { } f ? System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(f)) : null);
+        var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = title,
+            SuggestedStartLocation = start is null ? null : await StorageProvider.TryGetFolderFromPathAsync(start),
+            FileTypeFilter = [new Avalonia.Platform.Storage.FilePickerFileType(kind) { Patterns = [pattern] }],
+        });
+        if (files.Count > 0 && Avalonia.Platform.Storage.StorageProviderExtensions.TryGetLocalPath(files[0]) is { } path)
+            vm.RunTextCommand.Execute($"{command} '{path}'");
+        CommandBox.Focus();
+    }
+
     private void OpenBoard(string path)
     {
         path = System.IO.Path.GetFullPath(path);
@@ -400,8 +454,23 @@ public partial class MainWindow : Window
         try
         {
             var window = new BoardWindow(FalconEDA.IO.BoardDocument.Load(path), ViewModel?.Settings);
-            window.SchematicRequested += () => SwitchToSchematicAsync(path);
-            window.Closed += (_, _) => _boards.Remove(path);
+            window.SchematicRequested += () => SwitchToSchematicAsync(window.FilePath);
+            window.LinkedSchematic = () => ViewModel is { } svm && svm.Editor.FilePath is { } sch
+                && string.Equals(System.IO.Path.GetFullPath(sch), window.SchematicPath, StringComparison.OrdinalIgnoreCase)
+                ? (svm.Editor.Schematic, System.IO.Path.GetFullPath(sch))
+                : null;
+            window.Closed += (_, _) => _boards.Remove(window.FilePath);
+            // Saved under another name: known by that name from now on, and its schematic follows.
+            window.SavedAs += (old, now) =>
+            {
+                _boards.Remove(old);
+                _boards[now] = window;
+                // The board's own Save As: its schematic, open here, takes the same name (when the schematic's
+                // Save As took the board along, the schematic is already there).
+                if (ViewModel is { } vm && vm.Editor.FilePath is { } sch
+                    && string.Equals(System.IO.Path.GetFullPath(sch), System.IO.Path.ChangeExtension(old, ".sch"), StringComparison.OrdinalIgnoreCase))
+                    vm.SaveFile(System.IO.Path.ChangeExtension(now, ".sch"));
+            };
             window.Saved += () => SaveSchematicOf(window);
             window.PartEdited += (old, name, value) => BackAnnotate(window, old, name, value);
             _boards[path] = window;
@@ -585,8 +654,45 @@ public partial class MainWindow : Window
             FileTypeChoices = new[] { new FilePickerFileType("Eagle schematic") { Patterns = new[] { "*.sch" } } },
         });
 
-        return file?.TryGetLocalPath() is { } path && ViewModel?.SaveFile(path) == true;
+        return file?.TryGetLocalPath() is { } path && SaveSchematicAs(path);
     }
+
+    /// <summary>
+    /// The schematic saved under another name, and its board with it (the .brd of the same name): the open board
+    /// window is saved there, or else the board file next to the old schematic is copied.
+    /// </summary>
+    private bool SaveSchematicAs(string path)
+    {
+        if (ViewModel is not { } vm)
+            return false;
+        var oldSch = vm.Editor.FilePath is { } p ? System.IO.Path.GetFullPath(p) : null;
+        var boards = LinkedBoards().ToList();
+        if (!vm.SaveFile(path))
+            return false;
+        var newBrd = System.IO.Path.ChangeExtension(System.IO.Path.GetFullPath(path), ".brd");
+        if (oldSch is null || string.Equals(oldSch, System.IO.Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+            return true;
+        var oldBrd = System.IO.Path.ChangeExtension(oldSch, ".brd");
+        if (boards.FirstOrDefault() is { } board)
+        {
+            if (board.SaveAs(newBrd))
+                vm.Status = $"Saved {path} and {System.IO.Path.GetFileName(newBrd)}";
+        }
+        else if (System.IO.File.Exists(oldBrd))
+        {
+            try
+            {
+                FalconEDA.IO.BoardDocument.Load(oldBrd).Save(newBrd);
+                vm.Status = $"Saved {path} and {System.IO.Path.GetFileName(newBrd)}";
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Xml.XmlException or System.IO.InvalidDataException)
+            {
+                vm.Status = $"Saved {path}, but not the board: {ex.Message}";
+            }
+        }
+        return true;
+    }
+
 
     /// <summary>
     /// Before the drawing is closed or replaced: asks whether to save unsaved changes.

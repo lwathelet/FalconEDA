@@ -27,6 +27,12 @@ public interface ITool
 
     /// <summary>Shapes to draw at the mouse while the tool runs (a circle or text being placed).</summary>
     Graphics? PreviewShapes => null;
+
+    /// <summary>After a click: where the mouse pointer should jump to (MOVE puts it on what it picked up), once.</summary>
+    Point? TakePointerJump() => null;
+
+    /// <summary>What the tool is carrying (MOVE), drawn highlighted; a via is a wire of no length as wide as the via.</summary>
+    IReadOnlyList<Wire> Carried => Array.Empty<Wire>();
 }
 
 /// <summary>

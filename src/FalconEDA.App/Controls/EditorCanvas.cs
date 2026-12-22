@@ -24,6 +24,18 @@ public sealed class EditorCanvas : Control
         AvaloniaProperty.Register<EditorCanvas, Editor?>(nameof(Editor));
 
     private static readonly IPen GridPen = new Pen(new SolidColorBrush(Color.FromRgb(48, 48, 48)), 1);
+    private static readonly IBrush GridDotBrush = new SolidColorBrush(Color.FromRgb(110, 110, 110));
+
+    /// <summary>Without an editor: the board's grid, drawn under the board when shown.</summary>
+    public GridSettings? PreviewGrid { get; set; }
+
+    // While Alt is held the alternative grid is the one snapped to.
+    private void AltGrid(KeyModifiers modifiers)
+    {
+        var grid = Editor?.Grid ?? PreviewGrid;
+        if (grid is not null)
+            grid.UseAlt = modifiers.HasFlag(KeyModifiers.Alt);
+    }
     private static readonly IPen OriginPen = new Pen(Brushes.Gray, 1);
 
     private static readonly IPen SelectionRectPen = new Pen(Brushes.White, 1, new DashStyle(new double[] { 4, 3 }, 0));
@@ -379,7 +391,11 @@ public sealed class EditorCanvas : Control
         context.DrawRectangle(PrintMode ? Brushes.White : Brushes.Black, null, new Rect(Bounds.Size));
         if (_preview is not null)
         {
+            if (PreviewGrid is { Visible: true } boardGrid && !PrintMode)
+                DrawGrid(context, boardGrid);
             DrawDrawing(context, _preview);
+            foreach (var carried in PreviewTool?.Carried ?? [])
+                DrawCarried(context, carried);
             foreach (var wire in PreviewTool?.Preview ?? [])
                 DrawWire(context, wire);
             DrawLive(context);
@@ -406,7 +422,7 @@ public sealed class EditorCanvas : Control
         }
 
         if (editor.Grid.Visible)
-            DrawGrid(context, editor);
+            DrawGrid(context, editor.Grid);
 
         var origin = ToScreen(new CorePoint(0, 0));
         context.DrawLine(OriginPen, origin - new Vector(6, 0), origin + new Vector(6, 0));
@@ -554,16 +570,29 @@ public sealed class EditorCanvas : Control
         }
     }
 
-    /// <summary>The grid as thin lines; while they would be closer than a few pixels, only every second, fourth... is drawn.</summary>
-    private void DrawGrid(DrawingContext context, Editor editor)
+    /// <summary>
+    /// The grid as thin lines or dots, every <see cref="GridSettings.Multiple"/>-th step; while they would be closer
+    /// than a few pixels, only every second, fourth... is drawn.
+    /// </summary>
+    private void DrawGrid(DrawingContext context, GridSettings grid)
     {
-        var step = editor.Grid.SizeMm;
+        var step = grid.SizeMm * Math.Max(1, grid.Multiple);
         var closest = Math.Max(2, Options?.MinGridPixels ?? 10);
         while (step * _scale < closest)
             step *= 2;
 
         var topLeft = ToWorld(new Point(0, 0));
         var bottomRight = ToWorld(new Point(Bounds.Width, Bounds.Height));
+        if (grid.Style == GridStyle.Dots)
+        {
+            for (var i = Math.Ceiling(topLeft.X / step); i * step <= bottomRight.X; i++)
+            {
+                var x = Math.Round(ToScreen(new CorePoint(i * step, 0)).X);
+                for (var j = Math.Ceiling(bottomRight.Y / step); j * step <= topLeft.Y; j++)
+                    context.FillRectangle(GridDotBrush, new Rect(x, Math.Round(ToScreen(new CorePoint(0, j * step)).Y), 1, 1));
+            }
+            return;
+        }
         for (var i = Math.Ceiling(topLeft.X / step); i * step <= bottomRight.X; i++)
         {
             var x = Math.Round(ToScreen(new CorePoint(i * step, 0)).X) + 0.5;
@@ -576,10 +605,27 @@ public sealed class EditorCanvas : Control
         }
     }
 
-    private void DrawWire(DrawingContext context, Wire wire)
+    // What MOVE carries, as Eagle shows it: in a brighter version of its layer's colour, at its own width.
+    private void DrawCarried(DrawingContext context, Wire wire)
+    {
+        var colour = LayerBrush(wire.Layer) is ISolidColorBrush solid ? solid.Color : Colors.White;
+        // Its strongest channel turned up full, the others lifted a little: dark red becomes a vivid light red.
+        var gain = 255.0 / Math.Max((int)Math.Max(colour.R, Math.Max(colour.G, colour.B)), 1);
+        byte Lift(byte c) => (byte)Math.Min(255, c * gain + (255 - Math.Min(255, c * gain)) * 0.2);
+        var brush = new SolidColorBrush(Color.FromRgb(Lift(colour.R), Lift(colour.G), Lift(colour.B)));
+        var thickness = Math.Max(2, wire.Width * _scale);
+        if (wire.From.DistanceTo(wire.To) < 1e-9)
+        {
+            context.DrawEllipse(brush, null, ToScreen(wire.From), thickness / 2, thickness / 2);
+            return;
+        }
+        DrawWire(context, new Wire { From = wire.From, To = wire.To, Width = wire.Width, Layer = wire.Layer, Curve = wire.Curve }, brush);
+    }
+
+    private void DrawWire(DrawingContext context, Wire wire, IBrush? brush = null)
     {
         var thickness = Math.Max(1, wire.Width * _scale);
-        var pen = new Pen(LayerBrush(wire.Layer), thickness, Dashes(wire.Style, thickness),
+        var pen = new Pen(brush ?? LayerBrush(wire.Layer), thickness, Dashes(wire.Style, thickness),
             lineCap: wire.Style == "continuous" ? PenLineCap.Round : PenLineCap.Flat);
         var from = ToScreen(wire.From);
         var to = ToScreen(wire.To);
@@ -801,9 +847,25 @@ public sealed class EditorCanvas : Control
         return snap && Editor is { } editor ? editor.Grid.Snap(world) : world;
     }
 
+    // MOVE puts the mouse pointer onto what it picked up (a track, a corner, a part's origin).
+    private void JumpPointer(ITool tool)
+    {
+        if (tool.TakePointerJump() is not { } to || !OperatingSystem.IsWindows())
+            return;
+        var at = ToScreen(to);
+        if (at.X < 0 || at.Y < 0 || at.X > Bounds.Width || at.Y > Bounds.Height)
+            return;
+        var screen = this.PointToScreen(at);
+        SetCursorPos(screen.X, screen.Y);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        AltGrid(e.KeyModifiers);
         var point = e.GetCurrentPoint(this);
         if (point.Properties.IsMiddleButtonPressed)
         {
@@ -820,6 +882,7 @@ public sealed class EditorCanvas : Control
         else if (point.Properties.IsLeftButtonPressed && Editor is null && PreviewTool is { } previewTool)
         {
             previewTool.Click(PreviewPoint(point.Position, previewTool), PickRadius, e.ClickCount);
+            JumpPointer(previewTool);
             PreviewClicked?.Invoke(ToWorld(point.Position));
             e.Handled = true;
         }
@@ -961,6 +1024,7 @@ public sealed class EditorCanvas : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        AltGrid(e.KeyModifiers);
         var position = e.GetPosition(this);
         if (_panFrom is { } from)
         {

@@ -17,8 +17,38 @@ public sealed partial class BoardEditor
         Grid = grid > 0 ? grid : 1.27;
     }
 
+    public BoardEditor(Board board, GridSettings grid)
+    {
+        Board = board;
+        GridSettings = grid;
+    }
+
     public Board Board { get; }
-    public double Grid { get; set; }
+
+    /// <summary>The grid: size and unit, whether and how it is shown, the alternative grid.</summary>
+    public GridSettings GridSettings { get; } = new() { Unit = Unit.Mm };
+
+    /// <summary>The grid step in mm (the alternative one while Alt is held).</summary>
+    public double Grid
+    {
+        get => GridSettings.SizeMm;
+        set => GridSettings.Size = value / GridSettings.Unit.ToMm();
+    }
+
+    /// <summary>The board file's folder: SCRIPT and RUN look there first.</summary>
+    public string? DesignFolder { get; set; }
+
+    /// <summary>Where SCRIPT looks for scripts after the board's own folder.</summary>
+    public IReadOnlyList<string> ScriptFolders { get; set; } = [];
+
+    /// <summary>Where RUN looks for ULPs after the board's own folder.</summary>
+    public IReadOnlyList<string> UlpFolders { get; set; } = [];
+
+    /// <summary>Runs a ULP (RUN); set by the app.</summary>
+    public UlpRun? RunUlp { get; set; }
+
+    /// <summary>GRID typed alone: the window to set the grid in is wanted.</summary>
+    public event Action? GridRequested;
 
     /// <summary>The user's settings: snap length, auto route width, optimizing.</summary>
     public EditorOptions Options { get; set; } = new();
@@ -150,7 +180,20 @@ public sealed partial class BoardEditor
     public void StartRoute() => Use(new RouteTool(this));
     public void StartVia() => Use(new BoardClickTool(this, "VIA: click on a track to place a via there.", PlaceVia, snap: true));
     public void StartDelete() => Use(new BoardClickTool(this, "DELETE: click a track or a via.", Delete));
-    public void StartRipup() => Use(new BoardClickTool(this, "RIPUP: click a track or via; its run back to the pads becomes an airwire again.", Ripup));
+    public void StartRipup() => Use(new BoardRipupTool(this));
+
+    /// <summary>What a RIPUP click takes up (right-click while RIPUP runs goes to the next).</summary>
+    public RipupMode RipupMode
+    {
+        get => _ripupMode;
+        set
+        {
+            _ripupMode = value;
+            Refresh();
+        }
+    }
+
+    private RipupMode _ripupMode = RipupMode.Default;
 
     /// <summary>Optimizing: the tracks and lines an edit changed are joined where two of them lie in one line.</summary>
     private void JoinWires(BoardSnapshot before)
@@ -254,15 +297,125 @@ public sealed partial class BoardEditor
         return null;
     }
 
-    private Action? Ripup(Point p)
+}
+
+/// <summary>RIPUP's modes, as in Eagle 9.</summary>
+public enum RipupMode
+{
+    /// <summary>The track or via clicked; a polygon clicked goes back to its outline.</summary>
+    Default,
+
+    /// <summary>All tracks and vias of the signal clicked.</summary>
+    Signal,
+
+    /// <summary>The run of tracks and vias through what was clicked, up to the pads.</summary>
+    Connected,
+
+    /// <summary>As Connected, on the clicked track's layer only (vias stay).</summary>
+    ConnectedLayer,
+
+    /// <summary>Two parts clicked: the tracks between them.</summary>
+    Between,
+}
+
+/// <summary>
+/// RIPUP: takes tracks and vias back to airwires, how much depending on the mode (right-click goes to the next):
+/// the track or via clicked, its signal, its run up to the pads (on one layer or all), or what joins two parts.
+/// </summary>
+public sealed class BoardRipupTool(BoardEditor editor) : ITool
+{
+    private Element? _first;
+
+    public string Prompt => editor.RipupMode switch
     {
-        var radius = Grid / 2;
-        if (Board.ViaAt(p, radius) is var (viaSignal, via))
-            return () => Board.Ripup(viaSignal, via);
-        if (Board.TrackAt(p, radius) is var (signal, wire))
-            return () => Board.Ripup(signal, wire);
-        Say("No track there.");
-        return null;
+        RipupMode.Signal => "RIPUP signal: click a track, via or pad; all of its signal's tracks and vias become airwires. Right-click: next mode.",
+        RipupMode.Connected => "RIPUP connected: click a track or via; its run up to the pads becomes airwires. Right-click: next mode.",
+        RipupMode.ConnectedLayer => "RIPUP connected on its layer: click a track; its run on that layer up to the pads becomes airwires (vias stay). Right-click: next mode.",
+        RipupMode.Between => _first is null
+            ? "RIPUP between parts: click the first part. Right-click: next mode."
+            : $"RIPUP between parts: {_first.Name}; click the second part.",
+        _ => "RIPUP: click a track or via to take it up, or a polygon's edge to show its outline only. Right-click: next mode.",
+    };
+
+    public bool SnapToGrid => false;
+    public IReadOnlyList<Wire> Preview => [];
+
+    public void Click(Point p, double pickRadius, int clickCount)
+    {
+        var board = editor.Board;
+        var radius = Math.Max(pickRadius, editor.Grid / 2);
+        switch (editor.RipupMode)
+        {
+            case RipupMode.Between:
+            {
+                if (board.ElementAt(p) is not { } element)
+                {
+                    editor.Say("No part there.");
+                    return;
+                }
+                if (_first is null || _first == element)
+                {
+                    _first = element;
+                    editor.Say(Prompt);
+                    editor.Refresh();
+                    return;
+                }
+                var first = _first;
+                _first = null;
+                var count = 0;
+                editor.Edit(() => count = board.RipupBetween(first, element));
+                editor.Say(count == 0 ? $"No track joins {first.Name} and {element.Name}." : $"{count} tracks and vias between {first.Name} and {element.Name} taken up.");
+                return;
+            }
+            case RipupMode.Signal:
+                if (editor.SignalAt(p) is { } whole)
+                    editor.Edit(() => board.RipupSignal(whole));
+                else
+                    editor.Say("No signal there.");
+                return;
+        }
+        if (board.ViaAt(p, radius) is var (viaSignal, via))
+        {
+            editor.Edit(editor.RipupMode == RipupMode.Default ? () => viaSignal.Vias.Remove(via) : () => board.Ripup(viaSignal, via));
+            return;
+        }
+        if (board.TrackAt(p, radius) is var (signal, wire))
+        {
+            editor.Edit(editor.RipupMode switch
+            {
+                RipupMode.Default => () => signal.Wires.Remove(wire),
+                RipupMode.ConnectedLayer => () => board.RipupOnLayer(signal, wire),
+                _ => () => board.Ripup(signal, wire),
+            });
+            return;
+        }
+        if (editor.RipupMode == RipupMode.Default && board.DrawingAt(p, radius) is Polygon polygon && board.Poured.ContainsKey(polygon))
+        {
+            editor.Edit(() => board.Poured.Remove(polygon));
+            editor.Say("Polygon back to its outline (RATSNEST pours it again).");
+            return;
+        }
+        editor.Say("No track there.");
+    }
+
+    public void RightClick(Point p)
+    {
+        _first = null;
+        editor.RipupMode = (RipupMode)(((int)editor.RipupMode + 1) % 5);
+        editor.Say(Prompt);
+    }
+
+    public void Move(Point p) { }
+
+    public void Cancel()
+    {
+        if (_first is not null)
+        {
+            _first = null;
+            editor.Refresh();
+            return;
+        }
+        editor.Use(null);
     }
 }
 
@@ -311,6 +464,11 @@ public sealed class BoardMoveTool : ITool
     private string? _what;
     private BoardSnapshot? _before;
     private Point _last;
+    // Where the mouse pointer should go once a pick is made: onto what was grabbed, as in Eagle.
+    private Point? _jump;
+    // A track segment being dragged, and where it was grabbed.
+    private SegmentDrag? _drag;
+    private Point _grab;
 
     public BoardMoveTool(BoardEditor editor) => _editor = editor;
 
@@ -320,6 +478,26 @@ public sealed class BoardMoveTool : ITool
     public bool SnapToGrid => false;
     public IReadOnlyList<Wire> Preview => [];
     private bool Carrying => _what is not null;
+
+    public IReadOnlyList<Wire> Carried
+    {
+        get
+        {
+            if (!Carrying)
+                return [];
+            var wires = _drag?.Wires.ToList() ?? _ends.Select(e => e.Wire).Distinct().ToList();
+            if (_via is not null)
+                wires.Add(new Wire { From = _via.Position, To = _via.Position, Width = _via.ShownDiameter, Layer = BoardView.ViasLayer });
+            return wires;
+        }
+    }
+
+    public Point? TakePointerJump()
+    {
+        var jump = _jump;
+        _jump = null;
+        return jump;
+    }
 
     public void Click(Point p, double pickRadius, int clickCount)
     {
@@ -372,13 +550,21 @@ public sealed class BoardMoveTool : ITool
             }
             else
             {
-                // The segment slides; the tracks meeting its ends stretch with them.
-                _ends.Add((wire, true));
-                _ends.Add((wire, false));
-                _ends.AddRange(EndsAt(signal, wire.From, wire.Layer).Concat(EndsAt(signal, wire.To, wire.Layer)).Where(e => e.Wire != wire));
                 _what = $"Track of {signal.Name}";
-                // A segment keeps its offset to the grid; it moves by whole grid steps.
-                _last = _editor.Snap(p);
+                if (wire.Curve == 0 && length > 1e-6)
+                    // The segment slides across; its ends slide along the tracks they join, as in Eagle.
+                    _drag = new SegmentDrag(board, signal, wire, _editor.Grid);
+                else
+                {
+                    // An arc moves whole; the tracks meeting its ends stretch with them.
+                    _ends.Add((wire, true));
+                    _ends.Add((wire, false));
+                    _ends.AddRange(EndsAt(signal, wire.From, wire.Layer).Concat(EndsAt(signal, wire.To, wire.Layer)).Where(e => e.Wire != wire));
+                }
+                // The pointer snaps onto the track (the grid point nearest its centre line); the segment keeps its
+                // offset to the grid and moves by whole grid steps.
+                Grab(Nearest(wire, p));
+                _grab = _last;
                 Begin();
             }
             return;
@@ -404,7 +590,8 @@ public sealed class BoardMoveTool : ITool
             _what = element.Name;
             // The part's origin snaps to the grid as it is carried, as in Eagle.
             board.Move(element, _editor.Snap(element.Position) - element.Position);
-            _last = _editor.Snap(p);
+            // The pointer goes to the part's origin, so it is carried by it.
+            Grab(element.Position);
             Begin();
             return;
         }
@@ -435,7 +622,7 @@ public sealed class BoardMoveTool : ITool
                     _ends.Add((line, true));
                     _ends.Add((line, false));
                     _ends.AddRange(At(line.From).Concat(At(line.To)).Where(e => e.Item1 != line));
-                    _last = _editor.Snap(p);
+                    Grab(Nearest(line, p));
                     Begin();
                 }
                 return true;
@@ -479,8 +666,24 @@ public sealed class BoardMoveTool : ITool
     {
         var snapped = _editor.Snap(at);
         Shift(snapped - at);
-        _last = snapped;
+        Grab(snapped);
         Begin();
+    }
+
+    // What is carried is held at this point (snapped to the grid), and the pointer is sent there.
+    private void Grab(Point at)
+    {
+        _last = _editor.Snap(at);
+        _jump = _last;
+    }
+
+    // The point of a straight segment nearest p.
+    private static Point Nearest(Wire w, Point p)
+    {
+        var (dx, dy) = (w.To.X - w.From.X, w.To.Y - w.From.Y);
+        var length = dx * dx + dy * dy;
+        var t = length < 1e-12 ? 0 : Math.Clamp(((p.X - w.From.X) * dx + (p.Y - w.From.Y) * dy) / length, 0, 1);
+        return new Point(w.From.X + t * dx, w.From.Y + t * dy);
     }
 
     private void Begin()
@@ -519,7 +722,16 @@ public sealed class BoardMoveTool : ITool
     {
         if (!Carrying)
             return;
+        var raw = p;
         p = _editor.Snap(p);
+        if (_drag is not null)
+        {
+            // The mouse itself (not only its grid point) can bring the segment onto a track in line with it.
+            if (_drag.To(p - _grab, raw - _grab))
+                _editor.Refresh();
+            _last = p;
+            return;
+        }
         if (p.DistanceTo(_last) < 1e-9)
             return;
         if (_carried is not null)
@@ -553,6 +765,7 @@ public sealed class BoardMoveTool : ITool
     private void Drop()
     {
         _carried = null;
+        _drag = null;
         _via = null;
         _shift = null;
         _ends.Clear();
@@ -584,6 +797,156 @@ public enum RouteMode
 /// places a via at the last point and goes on on the other side. It ends by itself on copper of the same signal
 /// (taking out the old tracks that made a loop, if loop removal is on), or with a double-click.
 /// </summary>
+
+/// <summary>
+/// A straight track segment dragged across, as Eagle does it: only how far it moves across itself counts. Each end
+/// slides along the one track it joins, so that track keeps its angle and its far end; an end on a via, a pad, a
+/// branch or a track in line with it stays, and a 45° piece is laid from there to the segment's new place.
+/// </summary>
+public sealed class SegmentDrag
+{
+    private readonly Signal _signal;
+    private readonly Wire _wire;
+    private readonly Point _from, _to;
+    private readonly Point _along, _across;
+    // Per end (From, then To): the track it slides along and which end of that track moves, or null for a 45° piece.
+    private readonly (Wire Wire, bool From, Point Far)?[] _slides = new (Wire, bool, Point)?[2];
+    private readonly List<Wire> _pieces = new();
+    // Joined tracks the slide shrank to nothing: out of the signal while they are.
+    private readonly List<Wire> _gone = new();
+    // How far across the signal's other tracks in line with the segment are: it snaps onto them within half a grid.
+    private readonly List<(double Across, Wire Wire)> _lines;
+    // The track it has snapped onto, if any: highlighted with it.
+    private double? _caught;
+    private readonly double _catch;
+    private double? _at;
+
+    public SegmentDrag(Board board, Signal signal, Wire wire, double grid)
+    {
+        _signal = signal;
+        _catch = grid / 2 + 1e-9;
+        _wire = wire;
+        _from = wire.From;
+        _to = wire.To;
+        var length = _from.DistanceTo(_to);
+        _along = new Point((_to.X - _from.X) / length, (_to.Y - _from.Y) / length);
+        _across = new Point(-_along.Y, _along.X);
+        _lines = signal.Wires
+            .Where(w => w != wire && w.Layer == wire.Layer && w.Curve == 0 && w.From.DistanceTo(w.To) > 1e-6)
+            .Where(w => Math.Abs((w.To.X - w.From.X) * _along.Y - (w.To.Y - w.From.Y) * _along.X) < 1e-6 * w.From.DistanceTo(w.To))
+            .Select(w => (Across: Across(w.From - _from), Wire: w))
+            .Where(x => Math.Abs(x.Across) > 1e-9)
+            .ToList();
+        var pads = board.PadPositions().Where(x => x.Layer == 0 || x.Layer == wire.Layer).Select(x => x.At).ToList();
+        for (var i = 0; i < 2; i++)
+        {
+            var at = i == 0 ? _from : _to;
+            var joined = signal.Wires.Where(w => w != wire && w.Layer == wire.Layer && (w.From.DistanceTo(at) < 1e-4 || w.To.DistanceTo(at) < 1e-4)).ToList();
+            var held = signal.Vias.Any(v => v.Position.DistanceTo(at) < 1e-4) || pads.Any(x => x.DistanceTo(at) < 1e-4);
+            if (held || joined.Count != 1 || joined[0].Curve != 0)
+                continue;
+            var other = joined[0];
+            var movesFrom = other.From.DistanceTo(at) < 1e-4;
+            var far = movesFrom ? other.To : other.From;
+            var d = at - far;
+            var cross = (d.X * _along.Y - d.Y * _along.X) / Math.Max(Math.Sqrt(d.X * d.X + d.Y * d.Y), 1e-12);
+            if (Math.Abs(cross) > 1e-6)
+                _slides[i] = (other, movesFrom, far);
+        }
+    }
+
+    private double Across(Point d) => d.X * _across.X + d.Y * _across.Y;
+
+    /// <summary>The segment, the 45° pieces laid for it, the tracks its ends slide along, and the tracks in line
+    /// with it that it has snapped onto.</summary>
+    public IEnumerable<Wire> Wires => new[] { _wire }.Concat(_pieces)
+        .Concat(_slides.Where(x => x is not null).Select(x => x!.Value.Wire).Where(w => !_gone.Contains(w)))
+        .Concat(_lines.Where(x => _caught is { } caught && Math.Abs(x.Across - caught) < 1e-9).Select(x => x.Wire))
+        .Distinct();
+
+    /// <summary>
+    /// Puts the segment at this offset (a whole number of grid steps) from where it was picked up. It snaps onto
+    /// a track of the signal in line with it when that is within half a grid of the offset, or within half a grid of
+    /// where the mouse really is (<paramref name="mouse"/>), whether that track is on the grid or not.
+    /// </summary>
+    /// <returns>Whether the segment moved.</returns>
+    public bool To(Point offset, Point mouse)
+    {
+        var h = Across(offset);
+        var pointed = Across(mouse);
+        var near = _lines.Select(x => x.Across).Where(line => Math.Abs(line - h) <= _catch || Math.Abs(line - pointed) <= _catch)
+            .OrderBy(line => Math.Abs(line - pointed)).ToList();
+        _caught = near.Count > 0 ? near[0] : null;
+        if (_caught is { } line)
+            h = line;
+        if (_at is { } at && Math.Abs(at - h) < 1e-12)
+            return false;
+        _at = h;
+        Place(h);
+        return true;
+    }
+
+    private void Place(double h)
+    {
+        foreach (var piece in _pieces)
+            _signal.Wires.Remove(piece);
+        _pieces.Clear();
+        _signal.Wires.AddRange(_gone);
+        _gone.Clear();
+        var ends = new Point[2];
+        for (var i = 0; i < 2; i++)
+        {
+            var at = i == 0 ? _from : _to;
+            var inward = i == 0 ? 1.0 : -1.0;
+            var moved = new Point(at.X + h * _across.X, at.Y + h * _across.Y);
+            // Where the 45° piece starts: the end itself, or the far end of a joined track slid down to nothing.
+            Point? pieceFrom = Math.Abs(h) < 1e-9 ? null : at;
+            ends[i] = at;
+            if (pieceFrom is not null && _slides[i] is var (_, _, far))
+            {
+                // Where the segment's new line meets the line of the track it slides along; past that track's far
+                // end the track is gone and a 45° piece starts from there.
+                var v = at - far;
+                var denominator = v.X * _along.Y - v.Y * _along.X;
+                var t = ((moved.X - far.X) * _along.Y - (moved.Y - far.Y) * _along.X) / denominator;
+                if (t > 1e-6)
+                {
+                    ends[i] = new Point(far.X + t * v.X, far.Y + t * v.Y);
+                    pieceFrom = null;
+                }
+                else
+                {
+                    pieceFrom = far;
+                    var off = Across(far - _from) ;
+                    moved = new Point(far.X + (h - off) * _across.X, far.Y + (h - off) * _across.Y);
+                }
+            }
+            if (pieceFrom is { } start)
+            {
+                var rise = Math.Abs(Across(moved - start));
+                ends[i] = new Point(moved.X + inward * rise * _along.X, moved.Y + inward * rise * _along.Y);
+                if (rise > 1e-9)
+                {
+                    var piece = new Wire { From = start, To = ends[i], Width = _wire.Width, Layer = _wire.Layer };
+                    _pieces.Add(piece);
+                    _signal.Wires.Add(piece);
+                }
+            }
+            if (_slides[i] is var (slid, fromEnd, slidFar))
+            {
+                if (fromEnd)
+                    slid.From = pieceFrom is null ? ends[i] : slidFar;
+                else
+                    slid.To = pieceFrom is null ? ends[i] : slidFar;
+                if (slid.From.DistanceTo(slid.To) < 1e-6 && _signal.Wires.Remove(slid))
+                    _gone.Add(slid);
+            }
+        }
+        _wire.From = ends[0];
+        _wire.To = ends[1];
+    }
+}
+
 public sealed class RouteTool : ITool
 {
     private readonly BoardEditor _editor;
@@ -602,6 +965,16 @@ public sealed class RouteTool : ITool
     private Point _last;
     private Point _cursor;
     private IReadOnlyList<Wire> _preview = [];
+    private IReadOnlyList<PushedTracks> _shownPushes = [];
+
+    /// <summary>
+    /// The pushes the preview shows: the board is drawn with them made (pushed tracks and vias in their new places,
+    /// not in the old), and they are taken off again.
+    /// </summary>
+    public IReadOnlyList<PushedTracks> PreviewPushes => _signal is null ? [] : _shownPushes;
+
+    // The width was typed while routing: it is used as typed, even below the net class's.
+    private bool _typedWidth;
 
     public RouteTool(BoardEditor editor) => _editor = editor;
 
@@ -632,12 +1005,14 @@ public sealed class RouteTool : ITool
             }
             _signal = signal;
             _start = _last = _cursor = at;
+            _typedWidth = false;
             if (_editor.Options.AutoRouteWidth)
                 _editor.SizeFor(signal);
             _added.Clear();
             _planners.Clear();
             _items = null;
             _preview = [];
+            _shownPushes = [];
             _editor.Say($"Routing {signal.Name} on layer {_editor.Layer}.");
             _editor.Refresh();
             return;
@@ -652,13 +1027,10 @@ public sealed class RouteTool : ITool
         // Landing on the signal's own copper snaps there and ends the track; another signal's copper is refused.
         var target = p;
         var ends = false;
-        if (board.SignalAt(p, _editor.Layer, radius) is var (hit, hitAt))
+        // Only the signal's own copper is snapped to (within the snap distance). On or near another signal's, the
+        // click is a plain point: pushed aside or walked round as the mode says, or left to the DRC.
+        if (board.SignalAt(p, _editor.Layer, radius) is var (hit, hitAt) && hit == _signal)
         {
-            if (hit != _signal)
-            {
-                _editor.Say($"That is {hit.Name}, not {_signal.Name}.");
-                return;
-            }
             target = hitAt;
             ends = true;
         }
@@ -694,6 +1066,7 @@ public sealed class RouteTool : ITool
         }
         _last = target;
         _preview = [];
+        _shownPushes = [];
         // The board has changed: obstacles are looked at again.
         _planners.Clear();
         _planned = null;
@@ -706,6 +1079,21 @@ public sealed class RouteTool : ITool
             End();
     }
 
+    /// <summary>
+    /// The width, layer, bend or corner radius changed while routing: the track being drawn takes them at once.
+    /// A width typed now is used as typed, even below the net class's.
+    /// </summary>
+    public void Replan(bool widthTyped = false)
+    {
+        if (_signal is null)
+            return;
+        _typedWidth |= widthTyped;
+        _planners.Clear();
+        _planned = null;
+        _preview = Shown(Pieces(_last, _cursor, quick: true));
+        _editor.Refresh();
+    }
+
     public void Move(Point p)
     {
         _cursor = p;
@@ -715,9 +1103,12 @@ public sealed class RouteTool : ITool
         _editor.Refresh();
     }
 
-    // What the preview shows: the new tracks, and where pushed tracks go.
-    private static IReadOnlyList<Wire> Shown(Plan? plan) =>
-        plan is (var pieces, var pushes) ? [.. pieces, .. pushes.SelectMany(x => x.Added)] : [];
+    // What the preview shows: the new tracks over the board; where pushed tracks go is drawn on the board itself.
+    private IReadOnlyList<Wire> Shown(Plan? plan)
+    {
+        _shownPushes = plan?.Pushes ?? [];
+        return plan?.Pieces ?? [];
+    }
 
     /// <summary>A via at the last point, and on to the other side (top and bottom; from an inner layer, to the top).</summary>
     public void RightClick(Point p)
@@ -751,6 +1142,7 @@ public sealed class RouteTool : ITool
     {
         _signal = null;
         _preview = [];
+        _shownPushes = [];
         _planned = null;
         _items = null;
         _added.Clear();
@@ -771,7 +1163,7 @@ public sealed class RouteTool : ITool
 
     private Plan? Planned(Point from, Point to, int limit)
     {
-        var width = _signal is null ? _editor.Width : _editor.WidthFor(_signal);
+        var width = _signal is null || _typedWidth ? _editor.Width : _editor.WidthFor(_signal);
         Wire Track(Point a, Point b, double curve = 0) => new() { From = a, To = b, Curve = curve, Width = width, Layer = _editor.Layer };
         List<Wire>? Around(bool ignoreTracks)
         {

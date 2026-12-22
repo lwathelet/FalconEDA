@@ -35,6 +35,9 @@ public sealed record BoardSnapshot(
 {
     /// <summary>The design rules as they were.</summary>
     public DesignRules? Rules { get; init; }
+
+    /// <summary>The copper polygons poured then (RIPUP @ takes them back to their outline).</summary>
+    public IReadOnlyDictionary<Polygon, IReadOnlyList<Polygon>>? Poured { get; init; }
 }
 
 /// <summary>Picking and changing what is on a board: elements, tracks, vias.</summary>
@@ -107,6 +110,31 @@ public sealed partial class Board
         }
     });
 
+    /// <summary>Turns an element by any angle (counter-clockwise, degrees) round its origin, its placed texts with it.</summary>
+    public void Turn(Element element, double degrees) => Follow(element, () =>
+    {
+        var r = element.Rotation;
+        element.Rotation = r with { Angle = GeometryMath.NormalizeAngle(r.Angle + degrees) };
+        var (sin, cos) = Math.SinCos(degrees * Math.PI / 180);
+        foreach (var attribute in element.Attributes.Where(a => a.Position is not null))
+        {
+            var d = attribute.Position!.Value - element.Position;
+            attribute.Position = element.Position + new Point(d.X * cos - d.Y * sin, d.X * sin + d.Y * cos);
+            attribute.Rotation = attribute.Rotation with { Angle = GeometryMath.NormalizeAngle(attribute.Rotation.Angle + degrees) };
+        }
+    });
+
+    /// <summary>Sets an element's rotation as Eagle writes it (=MR90): the side first, then the angle, then spin.</summary>
+    public void SetRotation(Element element, Rotation rotation)
+    {
+        if (element.Rotation.Mirror != rotation.Mirror)
+            Flip(element);
+        var turn = GeometryMath.NormalizeAngle(rotation.Angle - element.Rotation.Angle);
+        if (Math.Abs(turn) > 1e-9)
+            Turn(element, turn);
+        element.Rotation = element.Rotation with { Spin = rotation.Spin };
+    }
+
     /// <summary>Puts an element on the other side (Eagle's MIRROR): mirrored left to right round its origin, its texts to the other side's layers.</summary>
     public void Flip(Element element) => Follow(element, () =>
     {
@@ -153,10 +181,12 @@ public sealed partial class Board
 
     /// <summary>
     /// The tracks and vias joined to <paramref name="wire"/> (or the via) on its signal, up to the pads: what
-    /// RIPUP takes back to an airwire.
+    /// RIPUP takes back to an airwire. With <paramref name="sameLayer"/> it keeps to the clicked track's layer: vias
+    /// stay, and the run goes on only along tracks of that layer.
     /// </summary>
-    public (List<Wire> Wires, List<Via> Vias) Run(Signal signal, object start)
+    public (List<Wire> Wires, List<Via> Vias) Run(Signal signal, object start, bool sameLayer = false)
     {
+        var onlyLayer = sameLayer && start is Wire startWire ? startWire.Layer : 0;
         var pads = PadPositions().Where(p => signal.Contacts.Contains((p.Element, p.Pad))).ToList();
         bool OnPad(Point at, int layer) => pads.Any(p => (p.Layer == 0 || p.Layer == layer) && p.At.DistanceTo(at) <= Math.Max(1e-3, p.Reach * 0.5));
         var wires = new List<Wire>();
@@ -175,7 +205,7 @@ public sealed partial class Board
         }
         void AddVia(Via v)
         {
-            if (vias.Contains(v))
+            if (vias.Contains(v) || onlyLayer != 0)
                 return;
             vias.Add(v);
             ends.Enqueue((v.Position, 0));
@@ -187,7 +217,8 @@ public sealed partial class Board
         while (ends.Count > 0)
         {
             var (at, layer) = ends.Dequeue();
-            foreach (var w in signal.Wires.Where(w => (layer == 0 || w.Layer == layer) && (w.From.DistanceTo(at) < 1e-4 || w.To.DistanceTo(at) < 1e-4)).ToList())
+            foreach (var w in signal.Wires.Where(w => (layer == 0 || w.Layer == layer) && (onlyLayer == 0 || w.Layer == onlyLayer)
+                && (w.From.DistanceTo(at) < 1e-4 || w.To.DistanceTo(at) < 1e-4)).ToList())
                 AddWire(w);
             foreach (var v in signal.Vias.Where(v => v.Position.DistanceTo(at) < 1e-4).ToList())
                 AddVia(v);
@@ -229,6 +260,57 @@ public sealed partial class Board
         wire.Curve = 0;
         signal.Wires.Insert(signal.Wires.IndexOf(wire) + 1, second);
         return second;
+    }
+
+    /// <summary>RIPUP on one layer: the run through a track, along that layer only (its vias stay).</summary>
+    public void RipupOnLayer(Signal signal, Wire start)
+    {
+        var (wires, _) = Run(signal, start, sameLayer: true);
+        signal.Wires.RemoveAll(wires.Contains);
+    }
+
+    /// <summary>
+    /// RIPUP between two parts: in every signal joining them, each run of tracks and vias that reaches a pad of
+    /// both. Returns how many tracks and vias went.
+    /// </summary>
+    public int RipupBetween(Element a, Element b)
+    {
+        var removed = 0;
+        var pads = PadPositions().ToList();
+        foreach (var signal in Signals.Where(s => s.Contacts.Any(c => c.Element == a.Name) && s.Contacts.Any(c => c.Element == b.Name)))
+        {
+            var seen = new HashSet<object>();
+            var take = new List<(List<Wire> Wires, List<Via> Vias)>();
+            foreach (var start in signal.Wires.Where(w => w.Layer is >= 1 and <= 16).Cast<object>().Concat(signal.Vias).ToList())
+            {
+                if (seen.Contains(start))
+                    continue;
+                var run = Run(signal, start);
+                foreach (var item in run.Wires.Cast<object>().Concat(run.Vias))
+                    seen.Add(item);
+                // The pads of this signal the run reaches, by their element.
+                var reached = pads.Where(p => signal.Contacts.Contains((p.Element, p.Pad))
+                        && (run.Wires.Any(w => (p.Layer == 0 || p.Layer == w.Layer) && (w.From.DistanceTo(p.At) <= Math.Max(1e-3, p.Reach * 0.5) || w.To.DistanceTo(p.At) <= Math.Max(1e-3, p.Reach * 0.5)))
+                            || run.Vias.Any(v => v.Position.DistanceTo(p.At) <= Math.Max(1e-3, p.Reach * 0.5))))
+                    .Select(p => p.Element).ToHashSet();
+                if (reached.Contains(a.Name) && reached.Contains(b.Name))
+                    take.Add(run);
+            }
+            foreach (var (wires, vias) in take)
+            {
+                removed += signal.Wires.RemoveAll(wires.Contains) + signal.Vias.RemoveAll(vias.Contains);
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>RIPUP @: copper polygons back to their outline (not poured) until the next RATSNEST.</summary>
+    public int Unpour(IEnumerable<Signal> signals)
+    {
+        var polygons = signals.SelectMany(s => s.Polygons).Where(Poured.ContainsKey).ToList();
+        foreach (var polygon in polygons)
+            Poured.Remove(polygon);
+        return polygons.Count;
     }
 
     /// <summary>RIPUP of a whole signal: all its tracks and vias go; its pads show airwires again.</summary>
@@ -433,7 +515,11 @@ public sealed partial class Board
             s.Vias.Select(v => v.Clone()).ToList(), s.Polygons.Select(p => (p, p.Clone())).ToList())).ToList(),
         Plain.Wires.Select(w => w.Clone()).ToList(), Plain.Circles.Select(c => c.Clone()).ToList(),
         Plain.Polygons.Select(p => (p, p.Clone())).ToList(), Plain.Rectangles.Select(r => r.Clone()).ToList(),
-        Plain.Texts.Select(t => t.Clone()).ToList(), Holes.Select(h => h.Clone()).ToList()) { Rules = Rules.Clone() };
+        Plain.Texts.Select(t => t.Clone()).ToList(), Holes.Select(h => h.Clone()).ToList())
+        {
+            Rules = Rules.Clone(),
+            Poured = new Dictionary<Polygon, IReadOnlyList<Polygon>>(Poured),
+        };
 
     public void Restore(BoardSnapshot snapshot)
     {
@@ -484,6 +570,12 @@ public sealed partial class Board
         if (snapshot.Rules is { } rules)
             Rules.CopyFrom(rules);
         // A pour no longer of this board's polygons is dropped.
+        if (snapshot.Poured is { } poured)
+        {
+            Poured.Clear();
+            foreach (var (polygon, fill) in poured)
+                Poured[polygon] = fill;
+        }
         foreach (var gone in Poured.Keys.Where(p => !Signals.Any(s => s.Polygons.Contains(p))).ToList())
             Poured.Remove(gone);
     }

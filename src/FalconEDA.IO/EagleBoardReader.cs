@@ -169,9 +169,41 @@ public sealed class BoardDocument
             EagleBoardWriter.Update(Document, Board);
             SafeFile.Write(path, 'b', stream => EagleXml.Save(Document, stream));
         }
+        else if (!string.Equals(System.IO.Path.GetFullPath(path), System.IO.Path.GetFullPath(Path), StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+            SafeFile.Write(path, 'b', stream => stream.Write(_original));
         else
             File.WriteAllBytes(path, _original);
         Path = path;
+    }
+
+    /// <summary>The board's grid as the file keeps it (Eagle's &lt;grid&gt;), or the usual board grid if it has none.</summary>
+    public GridSettings GridSettings
+    {
+        get
+        {
+            var grid = Document.Root?.Element("drawing")?.Element("grid");
+            var settings = GridSettings.BoardDefault();
+            if (grid is null)
+                return settings;
+            static Unit? UnitOf(string? name) => name switch { "inch" => Unit.Inch, "mil" => Unit.Mil, "mic" => Unit.Mic, "mm" => Unit.Mm, _ => null };
+            static double? NumberOf(string? text) =>
+                double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value > 0 ? value : null;
+            if (NumberOf((string?)grid.Attribute("distance")) is { } size)
+            {
+                settings.Size = size;
+                settings.Unit = UnitOf((string?)grid.Attribute("unitdist")) ?? Unit.Mm;
+            }
+            if (NumberOf((string?)grid.Attribute("altdistance")) is { } alt)
+            {
+                settings.AltSize = alt;
+                settings.AltUnit = UnitOf((string?)grid.Attribute("altunitdist")) ?? Unit.Mm;
+            }
+            if (int.TryParse((string?)grid.Attribute("multiple"), out var multiple) && multiple > 0)
+                settings.Multiple = multiple;
+            settings.Visible = (string?)grid.Attribute("display") != "no";
+            settings.Style = (string?)grid.Attribute("style") == "dots" ? GridStyle.Dots : GridStyle.Lines;
+            return settings;
+        }
     }
 
     /// <summary>The board's grid in mm (Eagle's &lt;grid distance unitdist&gt;), or 0 if it has none.</summary>

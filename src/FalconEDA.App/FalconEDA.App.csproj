@@ -30,5 +30,6 @@
     <ProjectReference Include="..\FalconEDA.Core\FalconEDA.Core.csproj" />
     <ProjectReference Include="..\FalconEDA.IO\FalconEDA.IO.csproj" />
     <ProjectReference Include="..\FalconEDA.Commands\FalconEDA.Commands.csproj" />
+    <ProjectReference Include="..\FalconEDA.Ulp\FalconEDA.Ulp.csproj" />
   </ItemGroup>
 </Project>
