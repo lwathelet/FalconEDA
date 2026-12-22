@@ -40,6 +40,7 @@ public static partial class CommandExecutor
         ["PAD"] = PadCommand,
         ["SCRIPT"] = Script,
         ["RUN"] = RunCommand,
+        ["VARIANT"] = VariantCommand,
         ["HOLE"] = HoleCommand,
         ["SMD"] = SmdCommand,
         ["PAINT"] = PaintCommand,

@@ -42,6 +42,8 @@ public static class EagleSchematicWriter
         if (schematic.PartsModified || schematic.Sheets.Any(s => s.Modified))
         {
             WriteMissingLayers(schematic, document.Root!.Element("drawing")!);
+            VariantXml.WriteDefs(schematicElement, schematic.Variants, schematic.CurrentVariant,
+                () => GetOrAdd(schematicElement, "variantdefs", "description", "libraries", "attributes"));
             WritePartsAndLibraries(schematic, schematicElement);
         }
 
@@ -495,6 +497,7 @@ public static class EagleSchematicWriter
                     else
                         firstOther.AddBeforeSelf(attribute);
                 }
+                VariantXml.WritePart(element, part.Variants, schematic.Variants);
             }
             else
             {
@@ -507,7 +510,8 @@ public static class EagleSchematicWriter
                     new XAttribute("device", part.Device),
                     part.Technology.Length > 0 ? new XAttribute("technology", part.Technology) : null,
                     part.Value is null ? null : new XAttribute("value", part.Value),
-                    part.Attributes.Select(a => new XElement("attribute", new XAttribute("name", a.Key), new XAttribute("value", a.Value))));
+                    part.Attributes.Select(a => new XElement("attribute", new XAttribute("name", a.Key), new XAttribute("value", a.Value))),
+                    part.Variants.Select(v => VariantXml.Element(v.Key, v.Value)));
             }
             parts.Add(element);
         }

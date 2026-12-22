@@ -17,7 +17,10 @@ public sealed class BoardGroup
 
 /// <summary>One element as it was: everything about it that can be edited.</summary>
 public sealed record ElementState(Element Element, string Name, string Value, string LibraryKey, string Package, Point Position,
-    Rotation Rotation, bool Smashed, bool Locked, IReadOnlyList<PlacedAttribute> Attributes);
+    Rotation Rotation, bool Smashed, bool Locked, IReadOnlyList<PlacedAttribute> Attributes)
+{
+    public bool Populate { get; init; } = true;
+}
 
 /// <summary>One signal as it was: its name, class, pads, tracks, vias and polygons (the polygons kept as objects).</summary>
 public sealed record SignalState(Signal Signal, string Name, int Class, IReadOnlyList<(string Element, string Pad)> Contacts,
@@ -510,7 +513,7 @@ public sealed partial class Board
 
     public BoardSnapshot Capture() => new(
         Elements.Values.Select(e => new ElementState(e, e.Name, e.Value, e.LibraryKey, e.Package, e.Position, e.Rotation, e.Smashed, e.Locked,
-            e.Attributes.Select(a => a.Clone()).ToList())).ToList(),
+            e.Attributes.Select(a => a.Clone()).ToList()) { Populate = e.Populate }).ToList(),
         Signals.Select(s => new SignalState(s, s.Name, s.Class, s.Contacts.ToList(), s.Wires.Select(w => w.Clone()).ToList(),
             s.Vias.Select(v => v.Clone()).ToList(), s.Polygons.Select(p => (p, p.Clone())).ToList())).ToList(),
         Plain.Wires.Select(w => w.Clone()).ToList(), Plain.Circles.Select(c => c.Clone()).ToList(),
@@ -535,6 +538,7 @@ public sealed partial class Board
             e.Rotation = state.Rotation;
             e.Smashed = state.Smashed;
             e.Locked = state.Locked;
+            e.Populate = state.Populate;
             e.Attributes.Clear();
             e.Attributes.AddRange(state.Attributes.Select(a => a.Clone()));
             Elements[e.Name] = e;

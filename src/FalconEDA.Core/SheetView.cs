@@ -207,6 +207,21 @@ public sealed class SheetView
         foreach (var pin in symbol.Pins)
             AddPin(pin, transform, device?.Connects.GetValueOrDefault((gate.Name, pin.Name)), new PinRef(instance.Part, gate.Name, pin.Name));
 
+        // Not fitted in the current assembly variant: the symbol crossed out, as Eagle shows it.
+        if (!_schematic.Populated(part))
+        {
+            var corners = symbol.Graphics.Wires.SelectMany(w => new[] { w.From, w.To })
+                .Concat(symbol.Graphics.Rectangles.SelectMany(r => new[] { r.Min, r.Max }))
+                .Concat(symbol.Graphics.Circles.SelectMany(c => new[] { c.Center - new Point(c.Radius, c.Radius), c.Center + new Point(c.Radius, c.Radius) }))
+                .Concat(symbol.Graphics.Polygons.SelectMany(p => p.Vertices))
+                .DefaultIfEmpty(new Point(0, 0))
+                .Concat(symbol.Pins.Select(p => p.Position))
+                .ToList();
+            var (minX, minY, maxX, maxY) = (corners.Min(c => c.X), corners.Min(c => c.Y), corners.Max(c => c.X), corners.Max(c => c.Y));
+            foreach (var (a, b) in new[] { (new Point(minX, minY), new Point(maxX, maxY)), (new Point(minX, maxY), new Point(maxX, minY)) })
+                Wires.Add(new Wire { From = transform.Apply(a), To = transform.Apply(b), Width = PinWidth, Layer = SymbolLayer });
+        }
+
         // An unsmashed part shows its texts where the symbol has them; only a smashed one uses its own.
         foreach (var attribute in instance.Smashed ? instance.Attributes : [])
         {

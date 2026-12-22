@@ -52,6 +52,12 @@ public interface IUlpHost
 
     /// <summary>Whether an object is in the editor's group (ingroup()).</summary>
     bool InGroup(UlpObject item);
+
+    /// <summary>variant(): the assembly variant ULP data is in ("" the default).</summary>
+    string GetVariant() => "";
+
+    /// <summary>setvariant(): the variant for the rest of the run; false when there is no such variant.</summary>
+    bool SetVariant(string name) => false;
 }
 
 /// <summary>

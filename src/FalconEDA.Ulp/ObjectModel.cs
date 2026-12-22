@@ -28,6 +28,8 @@ public static class UlpModel
         return plain.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
     }
 
+    private static UlpObject VariantDef(string name) => new UlpRecord("UL_VARIANTDEF").Member("name", () => name);
+
     public static UlpObject Area(double x1, double y1, double x2, double y2) => new UlpRecord("UL_AREA")
         .Member("x1", () => U(x1)).Member("y1", () => U(y1)).Member("x2", () => U(x2)).Member("y2", () => U(y2));
 
@@ -320,7 +322,7 @@ public static class UlpModel
             .LoopMember("attributes", () => board.Attributes.Select(a => (object?)Attribute(a.Key, a.Value)))
             .LoopMember("classes", () => board.NetClasses.Select(c => (object?)Class(c)))
             .LoopMember("elements", () => board.Elements.Values.Select(e => (object?)ElementOf(e)))
-            .LoopMember("errors", () => []).LoopMember("variantdefs", () => [])
+            .LoopMember("errors", () => []).LoopMember("variantdefs", () => board.Variants.Select(v => (object?)VariantDef(v)))
             .LoopMember("holes", () => board.Holes.Select(h => (object?)Hole(h)))
             .LoopMember("layers", () => board.Layers.Select(l => (object?)Layer(l, Used)))
             .LoopMember("libraries", () => board.Libraries.Values.Select(l => (object?)Library(l)))
@@ -354,7 +356,7 @@ public static class UlpModel
             .Member("spin", () => e.Rotation.Spin ? 1 : 0)
             .Member("locked", () => e.Locked ? 1 : 0)
             .Member("smashed", () => e.Smashed ? 1 : 0)
-            .Member("populate", () => 1)
+            .Member("populate", () => e.Populate ? 1 : 0)
             .Member("column", () => "").Member("row", () => "")
             .Member("package", () => package is null ? null : Package(package, library?.Name ?? "", transform, signalOf))
             .Member("footprint", () => package is null ? null : Package(package, library?.Name ?? "", transform, signalOf))
@@ -553,7 +555,8 @@ public static class UlpModel
                 .LoopMember("libraries", () => s.Libraries.Values.Select(l => (object?)Library(l)))
                 .LoopMember("classes", () => s.NetClasses.Select(c => (object?)Class(c)))
                 .LoopMember("attributes", () => s.Attributes.Select(a => (object?)Attribute(a.Key, a.Value)))
-                .LoopMember("errors", () => []).LoopMember("variantdefs", () => []).LoopMember("modules", () => []);
+                .LoopMember("errors", () => []).LoopMember("modules", () => [])
+                .LoopMember("variantdefs", () => s.Variants.Select(v => (object?)VariantDef(v)));
         }
 
         public UlpObject Object { get; }
@@ -579,13 +582,17 @@ public static class UlpModel
                 .Member("value", () => _s.ValueOf(p))
                 .Member("device", () => library is null || deviceSet is null || device is null ? null : Device(library, deviceSet, device, p.Technology, attributes))
                 .Member("deviceset", () => library is null || deviceSet is null ? null : DeviceSet(library, deviceSet))
-                .Member("populate", () => 1)
+                .Member("populate", () => _s.Populated(p) ? 1 : 0)
                 .Member("module", () => null).Member("modulepart", () => null).Member("modulepath", () => "")
                 .Member("package3d", () => null)
                 .IndexedMember("attribute", key => AttributeValue(Values.ToText(key)))
                 .LoopMember("attributes", () => attributes.Select(a => (object?)Attribute(a.Key, a.Value)))
                 .LoopMember("instances", () => _s.Sheets.SelectMany((sh, i) => sh.Instances.Where(x => x.Part == p.Name).Select(x => (object?)Instance(x, i))))
-                .LoopMember("variants", () => []);
+                .LoopMember("variants", () => _s.Variants.Where(p.Variants.ContainsKey).Select(v => (object?)new UlpRecord("UL_VARIANT")
+                    .Member("populate", () => p.Variants[v].Populate ? 1 : 0)
+                    .Member("value", () => p.Variants[v].Value ?? _s.ValueOf(p))
+                    .Member("technology", () => p.Variants[v].Technology ?? p.Technology)
+                    .Member("variantdef", () => VariantDef(v))));
             _parts[p.Name] = record;
             return record;
         }

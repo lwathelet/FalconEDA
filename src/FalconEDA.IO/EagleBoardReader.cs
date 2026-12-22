@@ -50,6 +50,9 @@ public static class EagleBoardReader
             board.NetClasses.AddRange(classes);
         }
 
+        var (variants, current) = VariantXml.ReadDefs(element);
+        board.Variants.AddRange(variants);
+        board.CurrentVariant = current;
         foreach (var e in element.Element("elements")?.Elements("element") ?? [])
         {
             var placed = new Element
@@ -62,6 +65,7 @@ public static class EagleBoardReader
                 Rotation = Rotation.Parse((string?)e.Attribute("rot")),
                 Locked = Bool(e, "locked", false),
                 Smashed = Bool(e, "smashed", false),
+                Populate = Bool(e, "populate", true),
                 Source = e,
             };
             foreach (var a in e.Elements("attribute"))

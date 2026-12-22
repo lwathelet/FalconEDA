@@ -65,6 +65,7 @@
             <MenuItem Header="_Edit">
                 <MenuItem Header="_Undo" InputGesture="Ctrl+Z" Command="{Binding RunTextCommand}" CommandParameter="UNDO" />
                 <MenuItem Header="_Redo" InputGesture="Ctrl+Y" Command="{Binding RunTextCommand}" CommandParameter="REDO" />
+                <MenuItem Header="Assembly _variants..." Command="{Binding RunTextCommand}" CommandParameter="VARIANT" />
                 <Separator />
                 <MenuItem Header="Cu_t" InputGesture="Ctrl+X" Command="{Binding RunTextCommand}" CommandParameter="CUT" />
                 <MenuItem Header="_Copy" InputGesture="Ctrl+C" Command="{Binding RunTextCommand}" CommandParameter="COPY" />
@@ -230,6 +231,11 @@
             </Button>
             <TextBlock Text="Layer:" VerticalAlignment="Center" />
             <ComboBox ItemsSource="{Binding Layers}" SelectedItem="{Binding ActiveLayer}" MinWidth="160" />
+            <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasVariants}" VerticalAlignment="Center">
+                <TextBlock Text="Variant:" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding VariantChoices}" SelectedItem="{Binding SelectedVariant}" MinWidth="120"
+                          ToolTip.Tip="The assembly variant shown, and used for values and the parts list (VARIANT)" />
+            </StackPanel>
             <Button Classes="palette" ToolTip.Tip="Visible layers (DISPLAY)" Click="OnLayers">
                 <Canvas Width="24" Height="24">
                     <Path Data="M12,14 L22,18 L12,22 L2,18 Z" Fill="#C5DCF5" Stroke="#2B6CB0" StrokeThickness="1.2" StrokeJoin="Round" />

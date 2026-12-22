@@ -53,6 +53,7 @@ public static class UlpRunner
         var host = new AppUlpHost(owner, settings, context, path, status);
         int code;
         string? command;
+        var variant = context.Schematic?.CurrentVariant;
         try
         {
             (code, command) = Interpreter.RunFile(host, path, arguments);
@@ -64,6 +65,12 @@ public static class UlpRunner
         catch (IOException ex)
         {
             throw new CommandException($"{Path.GetFileName(path)}: {ex.Message}");
+        }
+        finally
+        {
+            // setvariant() lasts for the run only.
+            if (context.Schematic is { } schematic && variant is not null)
+                schematic.CurrentVariant = variant;
         }
         var label = Path.GetFileName(path);
         if (command is not null)
@@ -226,6 +233,17 @@ internal sealed class AppUlpHost : IUlpHost
     }
 
     public bool InGroup(UlpObject item) => false;
+
+    public string GetVariant() => _context.Schematic?.CurrentVariant ?? _context.Board?.CurrentVariant ?? "";
+
+    // setvariant(): the schematic's current variant for the rest of the run; the runner puts it back afterwards.
+    public bool SetVariant(string name)
+    {
+        if (_context.Schematic is not { } schematic || (name.Length > 0 && !schematic.Variants.Contains(name)))
+            return false;
+        schematic.CurrentVariant = name;
+        return true;
+    }
 }
 
 /// <summary>dlgMessageBox: a text with up to three buttons; '+' marks the default one, '-' the cancel one.</summary>

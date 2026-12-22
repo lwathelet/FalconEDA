@@ -236,7 +236,11 @@ public sealed partial class Sheet
         SymbolPins.Select(p => p.Clone()).ToList(),
         Pads.Select(p => p.Clone()).ToList(),
         Smds.Select(s => s.Clone()).ToList(),
-        Holes.Select(h => h.Clone()).ToList());
+        Holes.Select(h => h.Clone()).ToList())
+    {
+        Variants = _owner.Variants.ToList(),
+        CurrentVariant = _owner.CurrentVariant,
+    };
 
     public void Restore(SheetSnapshot snapshot)
     {
@@ -279,6 +283,12 @@ public sealed partial class Sheet
         _owner.Libraries.Clear();
         foreach (var (key, library) in snapshot.Libraries)
             _owner.Libraries[key] = library;
+        if (snapshot.Variants is { } variants)
+        {
+            _owner.Variants.Clear();
+            _owner.Variants.AddRange(variants);
+            _owner.CurrentVariant = snapshot.CurrentVariant ?? "";
+        }
     }
 
     private static bool NearestGroupIs(List<Wire> group, List<Wire> others, Point p) =>
@@ -311,4 +321,9 @@ public sealed record SheetSnapshot(
     IReadOnlyList<Pin> SymbolPins,
     IReadOnlyList<Pad> Pads,
     IReadOnlyList<Smd> Smds,
-    IReadOnlyList<Hole> Holes);
+    IReadOnlyList<Hole> Holes)
+{
+    /// <summary>The assembly variants then, and the current one.</summary>
+    public IReadOnlyList<string>? Variants { get; init; }
+    public string? CurrentVariant { get; init; }
+}

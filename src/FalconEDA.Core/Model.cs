@@ -1,5 +1,11 @@
 namespace FalconEDA.Core;
 
+/// <summary>
+/// What an assembly variant changes for a part: whether it is fitted, and another value or technology (null: as in the
+/// default variant).
+/// </summary>
+public sealed record PartVariant(bool Populate = true, string? Value = null, string? Technology = null);
+
 public sealed class Part
 {
     public required string Name { get; init; }
@@ -12,6 +18,41 @@ public sealed class Part
     public string Technology { get; init; } = "";
     public string? Value { get; init; }
     public Dictionary<string, string> Attributes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The part in each assembly variant that changes it, by variant name.</summary>
+    public IReadOnlyDictionary<string, PartVariant> Variants { get; init; } = new Dictionary<string, PartVariant>(StringComparer.Ordinal);
+
+    /// <summary>A copy with what a variant changes for it (null: as in the default variant).</summary>
+    public Part WithVariant(string variant, PartVariant? change)
+    {
+        var copy = Copy(Name, Technology, Value);
+        var variants = new Dictionary<string, PartVariant>(Variants, StringComparer.Ordinal);
+        if (change is null || change == new PartVariant())
+            variants.Remove(variant);
+        else
+            variants[variant] = change;
+        return new Part
+        {
+            Name = copy.Name, LibraryKey = LibraryKey, DeviceSet = DeviceSet, Device = Device, Technology = Technology,
+            Value = Value, Source = Source, Variants = variants,
+        }.CopyAttributesFrom(this);
+    }
+
+    /// <summary>A copy with a variant renamed (or taken out, with null), for the variant list's changes.</summary>
+    public Part WithVariantRenamed(string old, string? name)
+    {
+        if (!Variants.TryGetValue(old, out var change))
+            return this;
+        var variants = new Dictionary<string, PartVariant>(Variants, StringComparer.Ordinal);
+        variants.Remove(old);
+        if (name is not null)
+            variants[name] = change;
+        return new Part
+        {
+            Name = Name, LibraryKey = LibraryKey, DeviceSet = DeviceSet, Device = Device, Technology = Technology,
+            Value = Value, Source = Source, Variants = variants,
+        }.CopyAttributesFrom(this);
+    }
 
     /// <summary>A copy under another name, e.g. when pasting a part whose name is already taken.</summary>
     public Part Renamed(string name) => Copy(name, Technology, Value);
@@ -35,7 +76,7 @@ public sealed class Part
         return new Part
         {
             Name = copy.Name, LibraryKey = LibraryKey, DeviceSet = DeviceSet, Device = device, Technology = Technology,
-            Value = Value, Source = Source,
+            Value = Value, Source = Source, Variants = Variants,
         }.CopyAttributesFrom(this);
     }
 
@@ -75,6 +116,7 @@ public sealed class Part
             Technology = technology,
             Value = value,
             Source = Source,
+            Variants = Variants,
         };
         foreach (var (key, attribute) in Attributes)
             copy.Attributes[key] = attribute;

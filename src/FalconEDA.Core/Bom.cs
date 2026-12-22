@@ -23,7 +23,9 @@ public static class Bom
         var lines = new List<(string Value, string Device, string Package, string Mnf, string Ref, bool Dnp, string Part)>();
         foreach (var part in schematic.Parts.Values)
         {
-            if (Values.IsNoBom(part) || !includeDnp && Values.IsDnp(part))
+            // Not fitted in the current assembly variant counts as DNP.
+            var dnp = Values.IsDnp(part) || !schematic.Populated(part);
+            if (Values.IsNoBom(part) || !includeDnp && dnp)
                 continue;
             if (!schematic.Libraries.TryGetValue(part.LibraryKey, out var library)
                 || !library.DeviceSets.TryGetValue(part.DeviceSet, out var deviceSet)
@@ -38,9 +40,9 @@ public static class Bom
             if (package.Length == 0)
                 continue;
 
-            var value = part.Value is { Length: > 0 } v ? v.Trim() : Attribute(Values.Val);
-            var deviceName = deviceSet.Name.Replace("*", part.Technology) + device.Name;
-            lines.Add((value, deviceName, package, Attribute(Values.Mnf), Attribute(Values.Ref), Values.IsDnp(part), part.Name));
+            var value = (schematic.VariantOf(part)?.Value ?? part.Value) is { Length: > 0 } v ? v.Trim() : Attribute(Values.Val);
+            var deviceName = deviceSet.Name.Replace("*", schematic.TechnologyOf(part)) + device.Name;
+            lines.Add((value, deviceName, package, Attribute(Values.Mnf), Attribute(Values.Ref), dnp, part.Name));
         }
 
         return lines

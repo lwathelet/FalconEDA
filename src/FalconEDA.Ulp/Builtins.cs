@@ -251,8 +251,8 @@ public sealed partial class Interpreter
             // Groups and variants.
             case "ingroup": return Arg(0) is UlpObject o && Host.InGroup(o) ? 1 : 0;
             case "setgroup" or "clrgroup": return null;
-            case "setvariant": return 0;
-            case "variant": return "";
+            case "setvariant": return Host.SetVariant(Str(0)) ? 1 : 0;
+            case "variant": return Host.GetVariant();
 
             // XML.
             case "xmlattribute": return Xml(Str(0), Str(1)) is { } e ? (string?)e.Attribute(Str(2)) ?? "" : "";

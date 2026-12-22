@@ -12,6 +12,9 @@ public sealed class Element
     public bool Locked { get; set; }
     public bool Smashed { get; set; }
 
+    /// <summary>Fitted in the assembly variant the board was saved in (Eagle's populate); an unfitted part's silkscreen is left out.</summary>
+    public bool Populate { get; set; } = true;
+
     /// <summary>Its texts (name, value...) where they were moved to (smashed), in board coordinates.</summary>
     public List<PlacedAttribute> Attributes { get; } = new();
 
@@ -59,6 +62,10 @@ public sealed class Signal
 public sealed partial class Board
 {
     public string Name { get; set; } = "untitled";
+
+    /// <summary>The assembly variants the board was saved with, and the one it is in ("": the default).</summary>
+    public List<string> Variants { get; } = new();
+    public string CurrentVariant { get; set; } = "";
     public List<Layer> Layers { get; } = new();
     public Graphics Plain { get; } = new();
     public List<Hole> Holes { get; } = new();

@@ -55,6 +55,10 @@ public static class EagleSchematicReader
             schematic.NetClasses.AddRange(classes.OrderBy(c => c.Number));
         }
 
+        var (variants, current) = VariantXml.ReadDefs(schematicElement);
+        schematic.Variants.AddRange(variants);
+        schematic.CurrentVariant = current;
+
         foreach (var element in schematicElement.Element("parts")?.Elements("part") ?? [])
         {
             var part = new Part
@@ -66,6 +70,7 @@ public static class EagleSchematicReader
                 Technology = Str(element, "technology"),
                 Value = (string?)element.Attribute("value"),
                 Source = element,
+                Variants = VariantXml.ReadPart(element),
             };
             foreach (var attribute in element.Elements("attribute"))
                 part.Attributes[Str(attribute, "name")] = Str(attribute, "value");

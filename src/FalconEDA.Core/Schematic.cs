@@ -48,7 +48,7 @@ public sealed partial class Schematic
         Libraries.TryGetValue(part.LibraryKey, out var library)
         && library.DeviceSets.TryGetValue(part.DeviceSet, out var deviceSet)
         && deviceSet.Devices.TryGetValue(part.Device, out var device)
-        && device.Technologies.TryGetValue(part.Technology, out var attributes)
+        && device.Technologies.TryGetValue(TechnologyOf(part), out var attributes)
             ? attributes
             : new Dictionary<string, string>();
 
@@ -334,6 +334,7 @@ public sealed partial class Schematic
             Value = target.UserValue ? old.Value : null,
             // Updating within the same library keeps the part's XML; another device makes a new one.
             Source = old.LibraryKey == key && old.DeviceSet == deviceSetName ? old.Source : null,
+            Variants = old.Variants,
         };
         foreach (var (name, value) in old.Attributes)
             replaced.Attributes[name] = value;
@@ -411,8 +412,24 @@ public sealed partial class Schematic
         return $"{prefix}{i}";
     }
 
-    /// <summary>The part value shown on the sheet; without a user value Eagle shows the device name.</summary>
-    public string ValueOf(Part part) => part.Value ?? DeviceName(part);
+    /// <summary>The assembly variants, in order (the default one, "", is not in the list).</summary>
+    public List<string> Variants { get; } = new();
+
+    /// <summary>The variant shown and used for values and the parts list ("": the default).</summary>
+    public string CurrentVariant { get; set; } = "";
+
+    /// <summary>What the current variant changes for a part, if anything.</summary>
+    public PartVariant? VariantOf(Part part) =>
+        CurrentVariant.Length > 0 && part.Variants.TryGetValue(CurrentVariant, out var change) ? change : null;
+
+    /// <summary>Whether a part is fitted in the current variant.</summary>
+    public bool Populated(Part part) => VariantOf(part)?.Populate ?? true;
+
+    /// <summary>The part's technology in the current variant.</summary>
+    public string TechnologyOf(Part part) => VariantOf(part)?.Technology is { } technology ? technology : part.Technology;
+
+    /// <summary>The part value shown on the sheet (the current variant's, if it gives one); without a user value Eagle shows the device name.</summary>
+    public string ValueOf(Part part) => VariantOf(part)?.Value ?? part.Value ?? DeviceName(part);
 
     /// <summary>
     /// The full device name, as Eagle makes it: the technology in place of '*' in the device set's name (or after

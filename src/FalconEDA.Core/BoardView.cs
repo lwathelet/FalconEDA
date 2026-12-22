@@ -12,6 +12,9 @@ public static class BoardView
     public const int UnroutedLayer = 19;
     public const int ViasLayer = 18;
 
+    /// <summary>The silkscreen layers: placement outline, names and values, top and bottom.</summary>
+    public static bool Silkscreen(int layer) => layer is 21 or 22 or 25 or 26 or 27 or 28;
+
     /// <summary>Half the size of the cross marking an element's origin.</summary>
     public const double OriginArm = 0.635;
 
@@ -43,6 +46,15 @@ public static class BoardView
                 pad => board.Rules.PadDiameter(pad, element.IsBottom ? 16 : 1));
             if (!marks.HasFlag(BoardMarks.Drills))
                 drawing.Circles.RemoveAll(c => c.Layer == Package.DrillLayer);
+            // Not fitted in the assembly variant: its silkscreen (outline, name, value) is left out, as in Eagle.
+            if (!element.Populate)
+            {
+                drawing.Wires.RemoveAll(w => Silkscreen(w.Layer));
+                drawing.Circles.RemoveAll(c => Silkscreen(c.Layer));
+                drawing.Rectangles.RemoveAll(r => Silkscreen(r.Layer));
+                drawing.Polygons.RemoveAll(p => Silkscreen(p.Layer));
+                drawing.Texts.RemoveAll(t => Silkscreen(t.Layer));
+            }
             Func<int, int> layer = element.IsBottom ? Board.Flip : l => l;
             // Unsmashed, the package's >NAME and >VALUE show the element's; smashed, its own placed texts do.
             Add(g, drawing, element.Transform, layer, keepMirror: keepMirror, text: text => element.Smashed && text.StartsWith('>') ? null : text switch
@@ -51,7 +63,8 @@ public static class BoardView
                 ">VALUE" => element.Value,
                 _ => text,
             });
-            foreach (var attribute in element.Attributes.Where(a => a.Position is not null && a.Display != AttributeDisplay.Off && element.Smashed))
+            foreach (var attribute in element.Attributes.Where(a => a.Position is not null && a.Display != AttributeDisplay.Off && element.Smashed
+                && (element.Populate || !Silkscreen(a.Layer))))
             {
                 var value = attribute.Name switch { "NAME" => element.Name, "VALUE" => element.Value, _ => null };
                 if (value is null)

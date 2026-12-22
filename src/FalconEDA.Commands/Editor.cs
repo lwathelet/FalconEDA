@@ -128,6 +128,11 @@ public sealed class Editor
 
     public void RequestAssign(string? key, string? command) => AssignRequested?.Invoke(key, command);
 
+    /// <summary>Raised by VARIANT alone: the app shows the assembly variants window.</summary>
+    public event Action? VariantsRequested;
+
+    public void RequestVariants() => VariantsRequested?.Invoke();
+
     /// <summary>Raised by GRID typed alone: the app shows the grid window.</summary>
     public event Action? GridRequested;
 

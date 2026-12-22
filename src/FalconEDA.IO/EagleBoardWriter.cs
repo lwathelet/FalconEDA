@@ -16,6 +16,8 @@ public static class EagleBoardWriter
     {
         var xml = document.Root?.Element("drawing")?.Element("board") ?? throw new InvalidDataException("Not an Eagle board.");
         WriteLibraries(Child(xml, "libraries", before: "attributes", "variantdefs", "classes", "designrules", "autorouter", "elements", "signals"), board);
+        VariantXml.WriteDefs(xml, board.Variants, board.CurrentVariant,
+            () => Child(xml, "variantdefs", before: "classes", "designrules", "autorouter", "elements", "signals"));
         WriteElements(Child(xml, "elements", before: "signals"), board);
         WriteSignals(Child(xml, "signals", before: null), board);
         WriteErrors(xml, board);
@@ -104,6 +106,8 @@ public static class EagleBoardWriter
             SetRotation(e, element.Rotation);
             if (((string?)e.Attribute("smashed") == "yes") != element.Smashed)
                 e.SetAttributeValue("smashed", element.Smashed ? "yes" : null);
+            if (((string?)e.Attribute("populate") != "no") != element.Populate)
+                e.SetAttributeValue("populate", element.Populate ? null : "no");
             // Placed name and value texts no longer there (unsmashed) go; new ones (smashed here) are added.
             foreach (var child in e.Elements("attribute").Where(c => c.Attribute("x") is not null && (string?)c.Attribute("name") is "NAME" or "VALUE"
                 && !element.Attributes.Any(a => a.Name == (string?)c.Attribute("name") && a.Position is not null)).ToList())

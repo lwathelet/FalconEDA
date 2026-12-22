@@ -9,7 +9,15 @@ public sealed record SyncDifference(string Kind, string Name, string Text)
 /// <summary>What the schematic says the board should have: its parts with a package, and its nets' pads.</summary>
 public sealed record BoardExpectation(
     IReadOnlyDictionary<string, (string LibraryKey, string Package, string Value)> Elements,
-    IReadOnlyDictionary<string, (int Class, IReadOnlySet<(string Element, string Pad)> Contacts)> Signals);
+    IReadOnlyDictionary<string, (int Class, IReadOnlySet<(string Element, string Pad)> Contacts)> Signals)
+{
+    /// <summary>The parts not fitted in the schematic's current assembly variant.</summary>
+    public IReadOnlySet<string> Unfitted { get; init; } = new HashSet<string>();
+
+    /// <summary>The schematic's assembly variants and the current one, which the board follows.</summary>
+    public IReadOnlyList<string> Variants { get; init; } = [];
+    public string CurrentVariant { get; init; } = "";
+}
 
 /// <summary>
 /// Keeping a board in step with its schematic (Eagle's forward annotation). The schematic leads: parts and values,
@@ -29,7 +37,8 @@ public static class BoardSync
             // On the board, a part without a value of its own has none if the device set asks for one (user
             // value), else the device name; that is what Eagle writes.
             var userValue = schematic.Libraries.GetValueOrDefault(part.LibraryKey)?.DeviceSets.GetValueOrDefault(part.DeviceSet)?.UserValue == true;
-            elements[part.Name] = (part.LibraryKey, device.Package, part.Value ?? (userValue ? "" : Schematic.DeviceName(part)));
+            // The current assembly variant's value goes to the board, as Eagle saves it.
+            elements[part.Name] = (part.LibraryKey, device.Package, schematic.VariantOf(part)?.Value ?? part.Value ?? (userValue ? "" : Schematic.DeviceName(part)));
             devices[part.Name] = device;
         }
 
@@ -74,7 +83,12 @@ public static class BoardSync
             }
         }
         return new BoardExpectation(elements,
-            signals.ToDictionary(s => s.Key, s => (s.Value.Class, (IReadOnlySet<(string, string)>)s.Value.Contacts), StringComparer.Ordinal));
+            signals.ToDictionary(s => s.Key, s => (s.Value.Class, (IReadOnlySet<(string, string)>)s.Value.Contacts), StringComparer.Ordinal))
+        {
+            Unfitted = schematic.Parts.Values.Where(p => !schematic.Populated(p)).Select(p => p.Name).ToHashSet(StringComparer.Ordinal),
+            Variants = schematic.Variants.ToList(),
+            CurrentVariant = schematic.CurrentVariant,
+        };
     }
 
     /// <summary>
@@ -100,9 +114,16 @@ public static class BoardSync
                 list.Add(new("package", name, $"{name}: package {element.Package} on the board, {package} in the schematic."));
             else if (element.Value != value)
                 list.Add(new("value", name, $"{name}: value {element.Value} on the board, {value} in the schematic."));
+            else if (element.Populate == expect.Unfitted.Contains(name))
+                list.Add(new("populate", name, $"{name} is {(element.Populate ? "fitted" : "not fitted")} on the board, {(element.Populate ? "not fitted" : "fitted")} in the variant."));
         }
         foreach (var name in board.Elements.Values.Where(e => !expect.Elements.ContainsKey(e.Name) && !BoardOnly(board, e)).Select(e => e.Name).OrderBy(n => n, NaturalOrder.Instance))
             list.Add(new("extra", name, $"{name} is on the board, not in the schematic."));
+
+        if (!board.Variants.SequenceEqual(expect.Variants) || board.CurrentVariant != expect.CurrentVariant)
+            list.Add(new("variant", expect.CurrentVariant, expect.CurrentVariant.Length == 0
+                ? "The board is not in the default assembly variant."
+                : $"The board is not in assembly variant {expect.CurrentVariant}."));
 
         var signals = board.Signals.GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         foreach (var (name, (_, contacts)) in expect.Signals.OrderBy(s => s.Key, NaturalOrder.Instance))
@@ -135,6 +156,14 @@ public static class BoardSync
         var expect = Expect(schematic);
         var done = new List<string>();
         RenameElements(board, expect, done);
+        // The board keeps the schematic's variant list and is saved in its current variant.
+        if (!board.Variants.SequenceEqual(expect.Variants) || board.CurrentVariant != expect.CurrentVariant)
+        {
+            board.Variants.Clear();
+            board.Variants.AddRange(expect.Variants);
+            board.CurrentVariant = expect.CurrentVariant;
+            done.Add(expect.CurrentVariant.Length == 0 ? "default variant" : $"variant {expect.CurrentVariant}");
+        }
 
         foreach (var name in board.Elements.Values.Where(e => !expect.Elements.ContainsKey(e.Name) && !BoardOnly(board, e)).Select(e => e.Name).ToList())
         {
@@ -161,6 +190,11 @@ public static class BoardSync
                 {
                     element.Value = value;
                     done.Add($"{name} = {value}");
+                }
+                if (element.Populate == expect.Unfitted.Contains(name))
+                {
+                    element.Populate = !expect.Unfitted.Contains(name);
+                    done.Add($"{name} {(element.Populate ? "fitted" : "not fitted")}");
                 }
                 continue;
             }

@@ -955,7 +955,8 @@ public sealed class BoardWindow : Window
         var unrouted = _airwires.Select(a => a.Signal).Distinct().Count();
         _status.Text = $"{board.Elements.Count} parts, {board.Signals.Count} signals: "
             + (_airwires.Count == 0 ? "all routed." : $"{_airwires.Count} connection(s) not routed, in {unrouted} signal(s) ({string.Join(", ", _airwires.Select(a => a.Signal).Distinct().Take(6))}{(unrouted > 6 ? ", ..." : "")}).")
-            + (_live.Count == 0 ? "" : $" Live DRC: {_live.Count} problem(s) in what you changed, e.g. {_live[0].Text}");
+            + (_live.Count == 0 ? "" : $" Live DRC: {_live.Count} problem(s) in what you changed, e.g. {_live[0].Text}")
+            + (board.CurrentVariant.Length == 0 ? "" : $"  Assembly variant {board.CurrentVariant} ({board.Elements.Values.Count(e => !e.Populate)} not fitted).");
 
         // The tool buttons, layer and undo follow the editor (a right-click while routing changes the layer).
         _ripupBar.IsVisible = _editor.Tool is BoardRipupTool;

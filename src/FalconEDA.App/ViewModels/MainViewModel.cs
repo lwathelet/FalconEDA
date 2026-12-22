@@ -41,6 +41,29 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private IReadOnlyList<string> _sheetNames = Array.Empty<string>();
 
+    /// <summary>The toolbar's variant box: the default and the assembly variants, shown once there are any.</summary>
+    public const string DefaultVariant = "(default)";
+
+    [ObservableProperty]
+    private IReadOnlyList<string> _variantChoices = [DefaultVariant];
+
+    [ObservableProperty]
+    private string? _selectedVariant = DefaultVariant;
+
+    [ObservableProperty]
+    private bool _hasVariants;
+
+    private bool _showingVariant;
+
+    partial void OnSelectedVariantChanged(string? value)
+    {
+        if (_showingVariant || value is null)
+            return;
+        var name = value == DefaultVariant ? "" : value;
+        if (name != Editor.Schematic.CurrentVariant)
+            Execute($"VARIANT '{name}'");
+    }
+
     // NET and WIRE options shown in the parameter toolbar while drawing, as in Eagle.
     [ObservableProperty]
     private bool _showWireOptions;
@@ -433,6 +456,22 @@ public partial class MainViewModel : ViewModelBase
         }
         if (ActiveLayer?.Number != Editor.ActiveLayer && Layers.FirstOrDefault(l => l.Number == Editor.ActiveLayer) is { } active)
             ActiveLayer = active;
+        // The variant box follows VARIANT and undo.
+        _showingVariant = true;
+        try
+        {
+            var variants = Editor.Schematic.Variants.Prepend(DefaultVariant).ToList();
+            if (!variants.SequenceEqual(VariantChoices))
+                VariantChoices = variants;
+            HasVariants = Editor.Schematic.Variants.Count > 0;
+            var current = Editor.Schematic.CurrentVariant.Length == 0 ? DefaultVariant : Editor.Schematic.CurrentVariant;
+            if (SelectedVariant != current)
+                SelectedVariant = current;
+        }
+        finally
+        {
+            _showingVariant = false;
+        }
         if (!Editor.Schematic.NetClasses.SequenceEqual(NetClasses))
             NetClasses = Editor.Schematic.NetClasses.ToList();
         if (SelectedNetClass?.Number != Editor.NetClass)

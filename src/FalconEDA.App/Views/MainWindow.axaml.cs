@@ -135,6 +135,16 @@ public partial class MainWindow : Window
                     }
                     CommandBox.Focus();
                 };
+                vm.Editor.VariantsRequested += async () =>
+                {
+                    var result = await new VariantsDialog(vm.Editor.Schematic).ShowDialog<VariantsResult?>(this);
+                    if (result is not null)
+                    {
+                        CommandExecutor.SetVariants(vm.Editor, result.Variants, result.Current, result.Changes);
+                        vm.Status = result.Current.Length == 0 ? "Assembly variants set; the default is shown." : $"Assembly variants set; {result.Current} is shown.";
+                    }
+                    CommandBox.Focus();
+                };
                 vm.Editor.RenumberRequested += async () =>
                 {
                     var options = await new RenumberDialog(vm.Editor.Schematic).ShowDialog<FalconEDA.Core.RenumberOptions?>(this);
