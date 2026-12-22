@@ -183,6 +183,18 @@ public sealed class BoardWindow : Window
         new("M12,14 V3 M8,7 L12,3 L16,7", null, "#2B6CB0", 2),
     ];
 
+    // MITER: a corner rounded; OPTIMIZE: three pieces in line become one.
+    private static readonly Part[] MiterIcon =
+    [
+        new("M3,21 V11 A8,8 0 0 1 11,3 H21", null, "#C46A35", 2.4),
+        new("M3,11 V3 H11", null, "#7A7A7A", 1.2, "2,1.5"),
+    ];
+    private static readonly Part[] OptimizeIcon =
+    [
+        new("M2,9 H22", null, "#C46A35", 2.4), new("M8,6 V12 M16,6 V12", null, "#7A7A7A", 1.2),
+        new("M2,19 H22", null, "#C46A35", 2.4), new("M12,12.5 V16 M10,14 L12,16 L14,14", null, "#2B6CB0", 1.4),
+    ];
+
     // MEANDER: a track with loops in it.
     private static readonly Part[] MeanderIcon =
     [
@@ -378,6 +390,8 @@ public sealed class BoardWindow : Window
             ("Delete", DeleteIcon, "Delete a track, via, polygon, text, hole or drawing (DELETE)", "_Delete", _editor.StartDelete),
             ("Split", SplitIcon, "Put a corner in a track (SPLIT)", "S_plit", _editor.StartSplit),
             ("Ripup", RipupIcon, "Take a track's run back to an airwire (RIPUP)", "Rip_up", _editor.StartRipup),
+            ("Miter", MiterIcon, "Round a corner of laid tracks (the Radius box; negative cuts straight, 0 takes a miter out) (MITER)", "M_iter", _editor.StartMiter),
+            ("Optimize", OptimizeIcon, "Join a signal's track pieces that lie in one line (OPTIMIZE; OPTIMIZE; for all)", "_Optimize", _editor.StartOptimize),
             ("Meander", MeanderIcon, "Make a track longer with loops, to a length typed (MEANDER 12mm) or its differential pair's (MEANDER)", "_Meander", _editor.StartMeander),
             ("Route", RouteIcon, "Route from a pad or track end (ROUTE); right-click places a via and changes side", "_Route", _editor.StartRoute),
             ("Via", ViaIcon, "Place a via on a track (VIA)", "_Via", _editor.StartVia),
@@ -446,7 +460,7 @@ public sealed class BoardWindow : Window
                 Item("_All tracks and vias...", async () => await RipupAllAsync()),
                 Item("All _polygons to their outline", () => _message.Text = _editor.RipupAllPolygons()))));
         menu.Items.Add(Top("_Draw",
-            ToolItem("Route"), ToolItem("Via"), ToolItem("Meander"),
+            ToolItem("Route"), ToolItem("Via"), ToolItem("Meander"), ToolItem("Miter"), ToolItem("Optimize"),
             new Separator(),
             ToolItem("Wire"), ToolItem("Polygon"), ToolItem("Rect"), ToolItem("Circle"), ToolItem("Text"), ToolItem("Hole")));
         menu.Items.Add(Top("_Tools",
@@ -624,7 +638,7 @@ public sealed class BoardWindow : Window
         };
         _radius.LostFocus += (_, _) =>
         {
-            _editor.CornerRadius = double.TryParse(_radius.Text?.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var r) && r >= 0 ? r : _editor.CornerRadius;
+            _editor.CornerRadius = double.TryParse(_radius.Text?.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var r) ? r : _editor.CornerRadius;
             _radius.Text = Mm(_editor.CornerRadius);
             (_editor.Tool as RouteTool)?.Replan();
         };
@@ -954,7 +968,8 @@ public sealed class BoardWindow : Window
             BoardClickTool click => click.Prompt.Split(':')[0] switch
             {
                 "ROTATE" => "Rotate", "MIRROR" => "Mirror", "VIA" => "Via", "DELETE" => "Delete", "RIPUP" => "Ripup", "SHOW" => "Show",
-                "INFO" => "Info", "NAME" => "Name", "VALUE" => "Value", "SMASH" => "Smash", "HOLE" => "Hole", _ => "",
+                "INFO" => "Info", "NAME" => "Name", "VALUE" => "Value", "SMASH" => "Smash", "HOLE" => "Hole",
+                "MITER" => "Miter", "OPTIMIZE" => "Optimize", _ => "",
             },
             _ => "",
         };

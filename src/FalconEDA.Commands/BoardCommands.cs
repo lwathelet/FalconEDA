@@ -212,6 +212,23 @@ public sealed partial class BoardEditor
                 Replay(line.Points, finish: false);
                 return Tool?.Prompt ?? "";
             }
+            case "MITER":
+            {
+                // MITER [radius] [names] [clicks]: the radius (shared with ROUTE), then the corners named or clicked.
+                var rest = args.ToList();
+                if (rest.Count > 0 && line.TryLength(rest[0], out var radius))
+                {
+                    CornerRadius = radius;
+                    rest.RemoveAt(0);
+                }
+                if (rest.Count > 0)
+                    return MiterNamed(rest);
+                StartMiter();
+                Replay(line.Points, finish: false);
+                return Tool?.Prompt ?? "";
+            }
+            case "OPTIMIZE" when args.Count > 0 || (ended && points.Count == 0):
+                return OptimizeNamed(args);
             case "MENU":
                 return "MENU: FalconEDA has no command menu; the line is not used.";
         }
@@ -223,6 +240,7 @@ public sealed partial class BoardEditor
             "RIPUP" => StartRipup, "ROUTE" => StartRoute, "VIA" => StartVia, "NAME" => StartName, "VALUE" => StartValue,
             "SMASH" => StartSmash, "INFO" => StartInfo, "SHOW" => StartShow, "WIRE" or "LINE" => StartWire, "POLYGON" => StartPolygon,
             "RECT" => StartRect, "CIRCLE" => StartCircle, "TEXT" => null, "HOLE" => StartHole, "GROUP" => StartGroup,
+            "OPTIMIZE" => StartOptimize,
             _ => throw new CommandException($"{line.Verb} is not a board command FalconEDA knows."),
         };
         ToolOptions(verb, args, line);
@@ -258,7 +276,7 @@ public sealed partial class BoardEditor
     private static readonly string[] Verbs =
     [
         "ARC", "ASSIGN", "CAM", "CHANGE", "CIRCLE", "DELETE", "DISPLAY", "DRC", "ERRORS", "GRID", "GROUP", "HOLE", "INFO", "LAYER",
-        "LINE", "LOCK", "MARK", "MEANDER", "MENU", "MIRROR", "MOVE", "NAME", "POLYGON", "RATSNEST", "RECT", "REDO", "RIPUP", "ROTATE", "ROUTE",
+        "LINE", "LOCK", "MARK", "MEANDER", "MENU", "MIRROR", "MITER", "MOVE", "NAME", "OPTIMIZE", "POLYGON", "RATSNEST", "RECT", "REDO", "RIPUP", "ROTATE", "ROUTE",
         "RUN", "SAVE", "SCRIPT", "SET", "SHOW", "SIGNAL", "SMASH", "SPLIT", "TEXT", "UNDO", "VALUE", "VIA", "WINDOW", "WIRE", "WRITE",
     ];
 

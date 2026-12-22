@@ -1175,7 +1175,7 @@ public sealed class RouteTool : ITool
             return Enumerable.Range(0, corners.Count - 1).Where(i => corners[i].DistanceTo(corners[i + 1]) > 1e-6)
                 .Select(i => Track(corners[i], corners[i + 1])).ToList();
         }
-        var bent = WireRouting.Route(from, to, _editor.Bend, _editor.CornerRadius, MiterStyle.Round)
+        var bent = WireRouting.Route(from, to, _editor.Bend, Math.Abs(_editor.CornerRadius), _editor.CornerRadius < 0 ? MiterStyle.Straight : MiterStyle.Round)
             .Select(piece => Track(piece.From, piece.To, piece.Curve)).ToList();
         if (_signal is null || from.DistanceTo(to) < 1e-6 || _editor.RouteMode == RouteMode.Ignore)
             return new Plan(bent, []);
