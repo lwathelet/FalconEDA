@@ -107,6 +107,31 @@ public sealed class AddTests : IDisposable
     }
 
     [Fact]
+    public void Pinswap_swaps_the_nets_of_two_pins()
+    {
+        Run("GRID MM 1;");
+        Run("ADD R0402@testlib (20 20);");
+        var instance = Assert.Single(_editor.Sheet.Instances);
+        var pins = _editor.Schematic.Resolve(instance)!.Value.Symbol!.Pins
+            .Select(p => new PinRef(instance.Part, instance.Gate, p.Name)).ToList();
+        var at = pins.Select(r => _editor.Schematic.PinPosition(_editor.Sheet, r)!.Value).ToList();
+        string F(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Run($"NET A ({F(at[0].X)} {F(at[0].Y)}) ({F(at[0].X)} {F(at[0].Y + 5)});");
+        Run($"NET B ({F(at[1].X)} {F(at[1].Y)}) ({F(at[1].X)} {F(at[1].Y + 5)});");
+        string On(PinRef r) => _editor.Sheet.Nets.First(n => n.PinRefs.Contains(r)).Name;
+        Assert.Equal("A", On(pins[0]));
+
+        var tool = new PinSwapTool(_editor);
+        tool.Click(at[0], 0.5, 1);
+        tool.Click(at[1], 0.5, 1);
+
+        Assert.Equal("B", On(pins[0]));
+        Assert.Equal("A", On(pins[1]));
+        _editor.Undo();
+        Assert.Equal("A", On(pins[0]));
+    }
+
+    [Fact]
     public void Move_with_ctrl_puts_the_part_origin_on_the_grid()
     {
         Run("GRID MM 1;");

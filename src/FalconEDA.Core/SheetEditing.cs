@@ -21,6 +21,13 @@ public sealed partial class Sheet
         .Select(x => x.Instance)
         .FirstOrDefault();
 
+    /// <summary>The part whose origin cross is nearest <paramref name="p"/>, within three pick radii (at least 1.3 mm).</summary>
+    public Instance? InstanceNearOrigin(Point p, double radius)
+    {
+        var tolerance = Math.Max(radius * 3, 1.3);
+        return Instances.Where(i => i.Position.DistanceTo(p) <= tolerance).MinBy(i => i.Position.DistanceTo(p));
+    }
+
     public Label? LabelAt(Point p, double radius) => Nets.Concat(Busses)
         .SelectMany(n => n.Labels)
         .Where(l => l.Position.DistanceTo(p) <= Math.Max(radius, l.Size))
@@ -57,6 +64,12 @@ public sealed partial class Sheet
     public Selection SelectForMove(Point p, double radius)
     {
         var selection = new Selection();
+        // Near a part's origin cross the part is meant, before texts or wires nearby; the cross need not be hit exactly.
+        if (InstanceNearOrigin(p, radius) is { } near)
+        {
+            selection.Instances.Add(near);
+            return selection;
+        }
         switch (TextAt(p, radius))
         {
             case Label label:
@@ -101,8 +114,8 @@ public sealed partial class Sheet
             selection.Shapes.Add(shape);
             return selection;
         }
-        if (InstanceAt(p, radius) is { } instance)
-            selection.Instances.Add(instance);
+        // A part is taken only near its origin cross (above), as in Eagle: a click elsewhere on its body
+        // picks nothing, so the wires and texts around it are easy to take.
         return selection;
     }
 

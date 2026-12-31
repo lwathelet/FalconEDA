@@ -37,6 +37,7 @@ public static partial class CommandExecutor
         ["MIRROR"] = Mirror,
         ["MOVE"] = Move,
         ["NAME"] = Name,
+        ["PINSWAP"] = (editor, _) => StartTool(editor, new PinSwapTool(editor)),
         ["NET"] = Net,
         ["PAD"] = PadCommand,
         ["SCRIPT"] = Script,

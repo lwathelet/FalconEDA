@@ -113,6 +113,7 @@
                 <MenuItem Header="_ERC (electrical rule check)" Command="{Binding RunTextCommand}" CommandParameter="ERC" />
                 <MenuItem Header="_BOM (bill of materials)..." Command="{Binding RunTextCommand}" CommandParameter="BOM" />
                 <MenuItem Header="_Renumber parts..." Command="{Binding RunTextCommand}" CommandParameter="RENUMBER" />
+                <MenuItem Header="_Pin swap (swap the nets of two pins)" Command="{Binding RunTextCommand}" CommandParameter="PINSWAP" />
                 <MenuItem Header="_Update libraries" Command="{Binding RunTextCommand}" CommandParameter="UPDATE" />
             </MenuItem>
             <MenuItem Header="_Options">
@@ -450,6 +451,15 @@
                     </Canvas>
                 </Button>
 
+                <Button Classes="palette" ToolTip.Tip="Pin swap: click two pins, their nets change places (PINSWAP)" Command="{Binding RunTextCommand}" CommandParameter="PINSWAP">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M20,2 V22" Stroke="#C92A2A" StrokeThickness="2" />
+                        <Path Data="M14,6 H20 M14,18 H20" Stroke="#C92A2A" StrokeThickness="1.6" />
+                        <Path Data="M2,6 H8 M2,18 H8" Stroke="#2F9E44" StrokeThickness="2" StrokeLineCap="Round" />
+                        <Path Data="M8,6 L14,18 M8,18 L14,6" Stroke="#2B6CB0" StrokeThickness="1.6" StrokeLineCap="Round" />
+                        <Path Data="M14,18 L10.6,16.4 M14,18 L14.2,14.3 M14,6 L10.6,7.6 M14,6 L14.2,9.7" Stroke="#2B6CB0" StrokeThickness="1.6" StrokeLineCap="Round" />
+                    </Canvas>
+                </Button>
                 <Button Classes="palette" ToolTip.Tip="Attributes of a part (ATTRIBUTE)" Command="{Binding RunTextCommand}" CommandParameter="ATTRIBUTE">
                     <Canvas Width="24" Height="24">
                         <Path Data="M3,5 L12,5 L21,14 L13,22 L3,12 Z" Fill="#FFF3BF" Stroke="#B7791F" StrokeThickness="1.4" StrokeJoin="Round" />

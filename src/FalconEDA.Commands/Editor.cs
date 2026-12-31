@@ -326,7 +326,7 @@ public sealed class Editor
     }
 
     /// <summary>A point marked on the current sheet (an ERC finding); Esc clears it.</summary>
-    public Point? Marker { get; private set; }
+    public Point? Marker { get; internal set; }
 
     /// <summary>Raised to bring a point of the current sheet into the middle of the view.</summary>
     public event Action<Point>? CenterRequested;
