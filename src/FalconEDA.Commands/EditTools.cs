@@ -32,7 +32,8 @@ public sealed class MoveTool : ITool
             ? "MOVE: left-click an object to pick it up. Esc ends."
             : "MOVE: left-click to pick up the group. Esc ends.";
 
-    public bool SnapToGrid => true;
+    // Picking uses the exact mouse position (a label or a wire end may lie between grid points); the carrying snaps.
+    public bool SnapToGrid => false;
     public IReadOnlyList<Wire> Preview => Array.Empty<Wire>();
 
     public void Click(Point p, double pickRadius, int clickCount)
@@ -56,7 +57,7 @@ public sealed class MoveTool : ITool
 
         _editor.Checkpoint();
         _carried = selection;
-        _from = p;
+        _from = _editor.Grid.Snap(p);
         if (_editor.ControlHeld)
             SnapOrigin();
         _editor.NotifyChanged();
@@ -83,6 +84,7 @@ public sealed class MoveTool : ITool
     // The drawing itself changes while carrying, so what you see is exactly what you get.
     public void Move(Point p)
     {
+        p = _editor.Grid.Snap(p);
         if (_carried is not null && _editor.ControlHeld)
             SnapOrigin();
         if (_carried is null || GeometryMath.SamePoint(p, _from))

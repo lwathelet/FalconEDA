@@ -7,7 +7,7 @@ namespace FalconEDA.Tests;
 public class XrefTests
 {
     [Fact]
-    public void An_xref_label_lists_every_other_sheet_of_its_net()
+    public void An_xref_label_names_the_next_sheet_of_its_net_the_way_it_points()
     {
         var schematic = EagleSchematicReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(EagleSchematicReaderTests.Sample)));
         foreach (var _ in new[] { 1, 2 })
@@ -20,8 +20,19 @@ public class XrefTests
         schematic.Sheets[0].Nets.Single().Labels.Single().Xref = true;
 
         Assert.Equal(["1", "2", "3"], schematic.NetPlaces("VCC").Select(p => p.Reference));
+        // Pointing right: the next sheet; no frame there, so no column or row ("?", as the format defines).
         var view = SheetView.Build(schematic, 0);
-        Assert.Contains(view.Texts, t => t.Value == "VCC /2,3");
+        Assert.Contains(view.Texts, t => t.Value == "VCC/2.??");
+        // In a flag (%F): five lines around the text.
+        Assert.True(view.Wires.Count(w => w.Layer == schematic.Sheets[0].Nets.Single().Labels.Single().Layer) >= 5);
+
+        // From the last sheet, pointing right there is no next one: it names the one before.
+        Assert.Equal(("VCC/2.??", true), schematic.XrefText("VCC", 2, 0));
+        // From the middle, pointing left: the sheet before.
+        Assert.Equal(("VCC/1.??", true), schematic.XrefText("VCC", 1, 180));
+        // On no other sheet: only the name.
+        schematic.XrefFormat = "%N/%S";
+        Assert.Equal(("GND", false), schematic.XrefText("GND", 0, 0));
     }
 
     [Fact]

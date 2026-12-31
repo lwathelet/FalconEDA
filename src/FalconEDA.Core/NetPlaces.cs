@@ -9,6 +9,37 @@ public sealed record NetPlace(int Sheet, Point At, string? Cell)
 
 public sealed partial class Schematic
 {
+    /// <summary>
+    /// How cross-reference labels read: %F a flag around the label, %N the net name, %S the sheet it goes on to,
+    /// %C and %R the column and row of the frame there.
+    /// </summary>
+    public string XrefFormat { get; set; } = "%F%N/%S.%C%R";
+
+    /// <summary>
+    /// The text of a cross-reference label of <paramref name="net"/> on sheet <paramref name="sheet"/> pointing at
+    /// <paramref name="angle"/>, and whether it has a flag. Pointing right or down (0, 270) it names the next sheet
+    /// the net is on, left or up (90, 180) the one before; the other way when there is none; only the name when
+    /// the net is on no other sheet.
+    /// </summary>
+    public (string Text, bool Flag) XrefText(string net, int sheet, double angle)
+    {
+        var format = XrefFormat;
+        var flag = format.Contains("%F");
+        var others = NetPlaces(net).Where(p => p.Sheet != sheet).ToList();
+        var forward = GeometryMath.NormalizeAngle(angle) is var a && (Math.Abs(a) < 1 || Math.Abs(a - 270) < 1);
+        var after = others.Where(p => p.Sheet > sheet).OrderBy(p => p.Sheet).FirstOrDefault();
+        var before = others.Where(p => p.Sheet < sheet).OrderByDescending(p => p.Sheet).FirstOrDefault();
+        var target = forward ? after ?? before : before ?? after;
+        if (target is null)
+            return (net, flag);
+        var cell = target.Cell ?? "";
+        var column = new string(cell.TakeWhile(char.IsDigit).ToArray());
+        var row = new string(cell.SkipWhile(char.IsDigit).ToArray());
+        var text = format.Replace("%F", "").Replace("%N", net).Replace("%S", (target.Sheet + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Replace("%C", column.Length > 0 ? column : "?").Replace("%R", row.Length > 0 ? row : "?");
+        return (text, flag);
+    }
+
     /// <summary>Every sheet a net is on, with a point of it there (its first label, else its first wire) and the frame cell.</summary>
     public IReadOnlyList<NetPlace> NetPlaces(string net)
     {

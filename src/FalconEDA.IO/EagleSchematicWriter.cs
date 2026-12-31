@@ -885,7 +885,7 @@ public static class EagleSchematicWriter
                     new XAttribute("color", l.Color), new XAttribute("fill", l.Fill),
                     new XAttribute("visible", l.Visible ? "yes" : "no"), new XAttribute("active", Active(l))))),
                 new XElement("schematic",
-                    new XAttribute("xreflabel", "%F%N/%S.%C%R"), new XAttribute("xrefpart", "/%S.%C%R"),
+                    new XAttribute("xreflabel", schematic.XrefFormat), new XAttribute("xrefpart", "/%S.%C%R"),
                     new XElement("libraries"),
                     new XElement("attributes"),
                     new XElement("variantdefs"),

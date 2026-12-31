@@ -374,10 +374,22 @@ public sealed class LabelTool(Editor editor) : ITool
         {
             if (_net is null)
                 return Array.Empty<Wire>();
-            var width = _net.Name.Length * Size * 0.8;
             var transform = new Transform(_cursor, Direction);
-            var corners = new[] { new Point(0, 0), new Point(width, 0), new Point(width, Size), new Point(0, Size) }.Select(transform.Apply).ToList();
-            return corners.Select((c, i) => new Wire { From = c, To = corners[(i + 1) % 4], Width = 0.1, Layer = 95 }).ToList();
+            List<Point> corners;
+            if (Style.Xref)
+            {
+                // The flag the label will have, as wide as its text will be.
+                var (text, _) = editor.Schematic.XrefText(_net.Name, editor.SheetIndex, Style.Angle);
+                var (half, length) = (Size * 0.8, Math.Max(1, text.Length) * Size * 0.68 + Size * 0.6);
+                corners = new[] { new Point(0, half), new Point(length, half), new Point(length + half, 0), new Point(length, -half), new Point(0, -half) }
+                    .Select(transform.Apply).ToList();
+            }
+            else
+            {
+                var width = _net.Name.Length * Size * 0.8;
+                corners = new[] { new Point(0, 0), new Point(width, 0), new Point(width, Size), new Point(0, Size) }.Select(transform.Apply).ToList();
+            }
+            return corners.Select((c, i) => new Wire { From = c, To = corners[(i + 1) % corners.Count], Width = 0.1, Layer = 95 }).ToList();
         }
     }
 

@@ -33,6 +33,7 @@ public static class EagleSchematicReader
 
         var schematic = new Schematic();
         schematic.Description = (string?)schematicElement.Element("description") ?? "";
+        schematic.XrefFormat = (string?)schematicElement.Attribute("xreflabel") ?? schematic.XrefFormat;
         schematic.ApprovedErc.AddRange(schematicElement.Element("errors")?.Elements("approved").Select(a => Str(a, "hash")) ?? []);
         schematic.Layers.AddRange(ReadLayers(drawing));
         if (schematic.Layers.Count == 0)

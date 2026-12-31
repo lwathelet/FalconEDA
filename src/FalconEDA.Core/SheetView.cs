@@ -292,18 +292,31 @@ public sealed class SheetView
         foreach (var junction in junctions)
             Circles.Add(new Circle { Center = junction, Radius = JunctionRadius, Layer = Sheet.NetLayer });
 
-        // An xref label lists every other sheet the net is on, with the frame cell: SDA /2.3B,4.1A.
-        string? references = null;
         foreach (var label in net.Labels)
         {
-            var text = net.Name;
-            if (label.Xref)
+            if (!label.Xref)
             {
-                references ??= string.Join(",", _schematic.NetPlaces(net.Name).Where(p => p.Sheet != _sheetIndex).Select(p => p.Reference));
-                if (references.Length > 0)
-                    text += " /" + references;
+                AddText(net.Name, label.Position, label.Size, label.Rotation, label.Align, label.Layer, Transform.Identity, label, label.Font, label.Ratio);
+                continue;
             }
-            AddText(text, label.Position, label.Size, label.Rotation, label.Align, label.Layer, Transform.Identity, label, label.Font, label.Ratio);
+            // A cross-reference label, as the schematic's format says (SDA/2.3B): the next sheet the net is on.
+            var (text, flag) = _schematic.XrefText(net.Name, _sheetIndex, label.Rotation.Angle);
+            if (!flag)
+            {
+                AddText(text, label.Position, label.Size, label.Rotation, label.Align, label.Layer, Transform.Identity, label, label.Font, label.Ratio);
+                continue;
+            }
+            // With a flag: the label's point is the flag's square end, on the wire; its tip points the way the
+            // label reads (to the sheet it names); the text inside, centred on the line.
+            var size = label.Size;
+            var half = size * 0.8;
+            var length = Math.Max(1, text.Length) * size * 0.68 + size * 0.6;
+            var place = new Transform(label.Position, new Rotation(label.Rotation.Angle, label.Rotation.Mirror));
+            var outline = new[] { new Point(0, half), new Point(length, half), new Point(length + half, 0), new Point(length, -half), new Point(0, -half) }
+                .Select(place.Apply).ToList();
+            for (var i = 0; i < outline.Count; i++)
+                Wires.Add(new Wire { From = outline[i], To = outline[(i + 1) % outline.Count], Width = Math.Max(0.1524, size * label.Ratio / 100), Layer = label.Layer });
+            AddText(text, place.Apply(new Point(size * 0.3, -size / 2)), size, label.Rotation, Align.BottomLeft, label.Layer, Transform.Identity, label, label.Font, label.Ratio);
         }
     }
 
