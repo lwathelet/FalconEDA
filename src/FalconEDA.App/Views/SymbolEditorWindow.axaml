@@ -5,7 +5,7 @@
         x:Class="FalconEDA.App.Views.SymbolEditorWindow"
         x:DataType="vm:SymbolEditorViewModel"
         Width="1200" Height="800"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/falcon.ico"
         Title="{Binding Title}">
 
     <Window.Styles>
@@ -146,11 +146,7 @@
             <TextBox Grid.Column="1" x:Name="CommandBox"
                      Text="{Binding CommandText}"
                      PlaceholderText="{Binding CommandHint}"
-                     FontFamily="Consolas">
-                <TextBox.KeyBindings>
-                    <KeyBinding Gesture="Enter" Command="{Binding RunCommandCommand}" />
-                </TextBox.KeyBindings>
-            </TextBox>
+                     FontFamily="Consolas" />
         </Grid>
 
         <!-- Tool palette -->

@@ -231,7 +231,7 @@ public sealed class RuleIllustration : Control
                 for (var i = 0; i < 3; i++)
                     Pad(45 + i * 55, 95, 20, 8, shapes[i]);
                 Label(100, 30, rule == "psTop" ? "pads on the top" : "pads on the bottom");
-                Label(100, 160, shape < 0 ? "as the library has them" : "all " + Name(shapes[0]));
+                Label(100, 160, shape < 0 ? "as the library has them" : "all " + ShapeName(shapes[0]));
                 break;
             }
             case "psFirst":
@@ -449,7 +449,7 @@ public sealed class RuleIllustration : Control
 
     private void Hole(double x, double y, double r) => _g.DrawEllipse(Paper, HoleRim, new Point(x, y), r, r);
 
-    private static string Name(PadShape shape) => shape switch { PadShape.Square => "square", PadShape.Round => "round", _ => "octagon" };
+    private static string ShapeName(PadShape shape) => shape switch { PadShape.Square => "square", PadShape.Round => "round", _ => "octagon" };
 
     private static Geometry Octagon(double x, double y, double r)
     {

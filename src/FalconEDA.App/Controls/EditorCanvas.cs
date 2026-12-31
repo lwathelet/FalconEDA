@@ -35,10 +35,14 @@ public sealed class EditorCanvas : Control
         var grid = Editor?.Grid ?? PreviewGrid;
         if (grid is not null)
             grid.UseAlt = modifiers.HasFlag(KeyModifiers.Alt);
+        if (Editor is { } editor)
+            editor.ControlHeld = modifiers.HasFlag(KeyModifiers.Control);
     }
     private static readonly IPen OriginPen = new Pen(Brushes.Gray, 1);
 
-    private static readonly IPen SelectionRectPen = new Pen(Brushes.White, 1, new DashStyle(new double[] { 4, 3 }, 0));
+    // The area being grouped: a see-through grey box over the drawing.
+    private static readonly IBrush SelectionRectFill = new SolidColorBrush(Color.FromArgb(150, 160, 160, 160));
+    private static readonly IPen SelectionRectPen = new Pen(new SolidColorBrush(Color.FromArgb(200, 190, 190, 190)), 1);
 
     // Below this many pixels of mouse travel, a press and release is a click, not a drag.
     private const double DragThreshold = 4;
@@ -398,6 +402,7 @@ public sealed class EditorCanvas : Control
                 DrawCarried(context, carried);
             foreach (var wire in PreviewTool?.Preview ?? [])
                 DrawWire(context, wire);
+            DrawArea(context, PreviewTool?.PreviewArea);
             DrawLive(context);
             if (PreviewHighlight is { Count: > 0 } highlight)
                 DrawHighlight(context, highlight);
@@ -442,6 +447,7 @@ public sealed class EditorCanvas : Control
         {
             foreach (var wire in tool.Preview)
                 DrawWire(context, wire);
+            DrawArea(context, tool.PreviewArea);
             if (tool.PreviewShapes is { } shapes)
             {
                 var preview = SheetView.OfGraphics(shapes);
@@ -481,7 +487,13 @@ public sealed class EditorCanvas : Control
             context.DrawLine(MarkerPen, m + new Vector(0, 8), m + new Vector(0, 22));
         }
         if (_dragRect is { } rect)
-            context.DrawRectangle(null, SelectionRectPen, rect);
+            context.DrawRectangle(SelectionRectFill, SelectionRectPen, rect);
+    }
+
+    private void DrawArea(DrawingContext context, (CorePoint A, CorePoint B)? area)
+    {
+        if (area is { } span)
+            context.DrawRectangle(SelectionRectFill, SelectionRectPen, new Rect(ToScreen(span.A), ToScreen(span.B)).Normalize());
     }
 
     // The drawing itself, on the visible layers.

@@ -360,8 +360,10 @@ public sealed class BoardWindow : Window
                 _message.Text = text;
             });
         _canvas.Options = _options;
-        _layers = document.Board.Layers.Where(l => l.Number is >= 1 and <= 52 or >= 100).ToList();
-        _copper = document.Board.Layers.Where(l => l.Number is >= 1 and <= 16).Select(l => l.Number).ToList();
+        // Only the copper layers the layer setup (design rules) uses: inner layers left out of it are not offered.
+        var stack = CopperGeometry.CopperLayers(document.Board);
+        _layers = document.Board.Layers.Where(l => l.Number is >= 17 and <= 52 or >= 100 || stack.Contains(l.Number)).ToList();
+        _copper = document.Board.Layers.Where(l => stack.Contains(l.Number)).Select(l => l.Number).ToList();
         if (_copper.Count == 0)
             _copper.AddRange([1, 16]);
         Width = 1300;
@@ -502,6 +504,8 @@ public sealed class BoardWindow : Window
             Item("_Layers...", async () => await LayersAsync()),
             new Separator(),
             ToolItem("Show")));
+        menu.Items.Add(Top("_Help",
+            Item("_About FalconEDA...", async () => await new AboutDialog().ShowDialog(this))));
 
         Button Icon(Part[] icon, string tip, Action action)
         {
@@ -735,6 +739,7 @@ public sealed class BoardWindow : Window
         DockPanel.SetDock(coordinates, Dock.Left);
         commandRow.Children.Add(coordinates);
         commandRow.Children.Add(_command);
+        CommandCompletion.Attach(this, _command, BoardEditor.CommandNames);
 
         foreach (var (control, dock) in new (Control, Dock)[] { (menu, Dock.Top), (main, Dock.Top), (parameters, Dock.Top), (commandRow, Dock.Top), (bottom, Dock.Bottom), (left, Dock.Left) })
         {
@@ -1253,8 +1258,11 @@ public sealed class BoardWindow : Window
 
     private async Task LayersAsync()
     {
+        // Inner copper layers the layer setup leaves out are not listed.
+        var stack = CopperGeometry.CopperLayers(_document.Board);
+        bool InUse(Layer l) => l.Number is >= 17 and <= 52 or >= 100 || stack.Contains(l.Number);
         // Each tick shows at once; Cancel brings back what was shown.
-        var visible = await new LayersDialog(_document.Board.Layers, l => l.Number is >= 1 and <= 52 or >= 100, Show).ShowDialog<List<int>?>(this);
+        var visible = await new LayersDialog(_document.Board.Layers, InUse, Show).ShowDialog<List<int>?>(this);
         if (visible is not null)
             Show(visible);
     }

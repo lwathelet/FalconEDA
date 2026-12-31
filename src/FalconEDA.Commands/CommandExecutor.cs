@@ -78,7 +78,26 @@ public static partial class CommandExecutor
         // What SHOW pointed out stays until the next command.
         if (name != "SHOW")
             editor.ClearHighlight();
-        return Handlers[name](editor, Absolute(editor, command));
+        var before = editor.Tool;
+        var result = Handlers[name](editor, Absolute(editor, command));
+        // A command that started a tool: its button shows pressed until the tool ends.
+        if (editor.Tool is null)
+            editor.ToolCommand = null;
+        else if (!ReferenceEquals(editor.Tool, before))
+        {
+            editor.ToolCommand = name;
+            editor.NotifyChanged();
+        }
+        return result;
+    }
+
+    /// <summary>The full command for a typed word (DEL: DELETE), or null when it is none or could be several.</summary>
+    public static string? FullName(string word)
+    {
+        var upper = word.ToUpperInvariant();
+        if (Handlers.ContainsKey(upper))
+            return upper;
+        return Handlers.Keys.Where(k => k.StartsWith(upper, StringComparison.Ordinal)).ToList() is [var only] ? only : null;
     }
 
     // SCRIPT name: the commands of a script file, the ones for schematics (SCH:) or for every editor.
@@ -143,6 +162,9 @@ public static partial class CommandExecutor
             }).ToList(),
         };
     }
+
+    /// <summary>The sheet commands, for the command line's suggestions.</summary>
+    public static IReadOnlyList<string> CommandNames => Handlers.Keys.Order().ToList();
 
     // Like Eagle, a command can be shortened to any unique prefix: DEL for DELETE.
     private static string Resolve(string name)

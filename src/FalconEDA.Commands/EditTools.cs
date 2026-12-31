@@ -57,12 +57,34 @@ public sealed class MoveTool : ITool
         _editor.Checkpoint();
         _carried = selection;
         _from = p;
+        if (_editor.ControlHeld)
+            SnapOrigin();
         _editor.NotifyChanged();
+    }
+
+    // With Ctrl: what is carried moves so its origin (a part's, or else the first point of it) is on the grid;
+    // the steps after keep it there, since the mouse moves from grid point to grid point.
+    private void SnapOrigin()
+    {
+        if (_carried is null)
+            return;
+        Point? origin = _carried.Instances.Count > 0 ? _carried.Instances.First().Position
+            : _carried.WireEnds.Count > 0 ? _carried.WireEnds.Select(e => e.End ? e.Wire.To : e.Wire.From).First()
+            : _carried.Labels.Count > 0 ? _carried.Labels.First().Position
+            : _carried.Shapes.Count > 0 ? Sheet.Anchor(_carried.Shapes.First())
+            : null;
+        if (origin is not { } at)
+            return;
+        var snapped = _editor.Grid.Snap(at);
+        if (!GeometryMath.SamePoint(snapped, at))
+            _editor.Sheet.Move(_carried, snapped - at);
     }
 
     // The drawing itself changes while carrying, so what you see is exactly what you get.
     public void Move(Point p)
     {
+        if (_carried is not null && _editor.ControlHeld)
+            SnapOrigin();
         if (_carried is null || GeometryMath.SamePoint(p, _from))
             return;
         _editor.Sheet.Move(_carried, p - _from);

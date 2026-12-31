@@ -11,5 +11,9 @@
 
     <Application.Styles>
         <FluentTheme />
+        <!-- Every window shows the falcon in its title bar and on the taskbar. -->
+        <Style Selector=":is(Window)">
+            <Setter Property="Icon" Value="/Assets/falcon.ico" />
+        </Style>
     </Application.Styles>
 </Application>

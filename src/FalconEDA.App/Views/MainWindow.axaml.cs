@@ -27,6 +27,23 @@ public partial class MainWindow : Window
         EditorView.PartLibraryRequested += OpenPartLibrary;
 
         // As in Eagle, the keyboard always goes to the command line, even after clicking in the drawing.
+        FalconEDA.App.Controls.CommandCompletion.Attach(this, CommandBox, FalconEDA.Commands.CommandExecutor.CommandNames);
+        // Enter runs the line, Up and Down go through the history; in code rather than key bindings, so the list of
+        // commands (which takes these keys while it is open) comes first.
+        CommandBox.KeyDown += (_, e) =>
+        {
+            var command = e.Key switch
+            {
+                Avalonia.Input.Key.Enter => ViewModel?.RunCommandCommand,
+                Avalonia.Input.Key.Up => ViewModel?.HistoryPreviousCommand,
+                Avalonia.Input.Key.Down => ViewModel?.HistoryNextCommand,
+                _ => null,
+            };
+            if (command is null)
+                return;
+            command.Execute(null);
+            e.Handled = true;
+        };
         Opened += (_, _) => CommandBox.Focus();
         SettingsDialog.Applied += EditorView.InvalidateVisual;
         Closed += (_, _) => SettingsDialog.Applied -= EditorView.InvalidateVisual;
@@ -38,6 +55,8 @@ public partial class MainWindow : Window
 
         DataContextChanged += (_, _) =>
         {
+            if (ViewModel is { } model)
+                FalconEDA.App.Controls.PaletteState.Attach(this, model.Editor);
             if (ViewModel is { } vm)
             {
                 EditorView.Options = vm.Settings.Editor;
@@ -1018,6 +1037,8 @@ public partial class MainWindow : Window
     }
 
     // The layer setup's result: names and colours changed, user layers added or deleted.
+    private async void OnAbout(object? sender, RoutedEventArgs e) => await new AboutDialog().ShowDialog(this);
+
     private static void ApplyLayers(MainViewModel vm, IReadOnlyList<LayerSetup> setup)
     {
         var layers = vm.Editor.Schematic.Layers;

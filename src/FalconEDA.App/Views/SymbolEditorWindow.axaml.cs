@@ -43,9 +43,20 @@ public partial class SymbolEditorWindow : Window
         _kind = kind;
         _symbol = symbol;
         _applied = applied;
+        FalconEDA.App.Controls.CommandCompletion.Attach(this, CommandBox, FalconEDA.Commands.CommandExecutor.CommandNames);
+        // Enter runs the line; in code, so the list of commands (which takes Enter while one is picked) comes first.
+        CommandBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Enter && DataContext is SymbolEditorViewModel model)
+            {
+                model.RunCommandCommand.Execute(null);
+                e.Handled = true;
+            }
+        };
 
         var vm = new SymbolEditorViewModel(library.Open(kind, symbol), library.Name);
         DataContext = vm;
+        FalconEDA.App.Controls.PaletteState.Attach(this, vm.Editor);
         // RUN: a ULP on what is on this sheet now; what it hands back runs here.
         var settings = FalconEDA.App.Services.AppSettings.Load();
         vm.Editor.ScriptFolders = settings.ScriptFolders;

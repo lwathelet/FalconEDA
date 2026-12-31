@@ -105,8 +105,12 @@ public static partial class CommandExecutor
 
         if (editor.Schematic.Parts.Keys.FirstOrDefault(k => k.Equals(oldName, StringComparison.OrdinalIgnoreCase)) is { } part)
         {
-            if (editor.Schematic.Parts.ContainsKey(newName))
-                throw new CommandException($"NAME: there is already a part called {newName}.");
+            // Part names are kept in capitals, so r11 is R11, and must not be another part's.
+            newName = newName.ToUpperInvariant();
+            if (editor.Schematic.Parts.Keys.FirstOrDefault(k => k.Equals(newName, StringComparison.OrdinalIgnoreCase) && k != part) is { } taken)
+                throw new CommandException($"NAME: there is already a part called {taken}.");
+            if (newName == part)
+                return $"Part {part} keeps its name";
             editor.Checkpoint(allSheets: true);
             editor.Schematic.RenamePart(part, newName);
             editor.NotifyChanged();
@@ -143,7 +147,20 @@ public static partial class CommandExecutor
     /// <summary>LABEL: click a net, then place its name label; right-click turns it. LABEL (x1 y1) (x2 y2) does both at once.</summary>
     private static string LabelCommand(Editor editor, Command command)
     {
-        switch (command.Arguments)
+        // LABEL XREF R90 ...: the words set the style the labels are placed with, as the toolbar does.
+        var arguments = command.Arguments.ToList();
+        while (arguments is [WordArgument { Value: var word }, ..])
+        {
+            var upper = word.ToUpperInvariant();
+            if (upper == "XREF")
+                editor.LabelStyle.Xref = true;
+            else if (upper is "R0" or "R90" or "R180" or "R270")
+                editor.LabelStyle.Angle = double.Parse(upper[1..], CultureInfo.InvariantCulture);
+            else
+                break;
+            arguments.RemoveAt(0);
+        }
+        switch (arguments)
         {
             case []:
                 return StartTool(editor, new LabelTool(editor));
@@ -151,7 +168,7 @@ public static partial class CommandExecutor
                 var net = editor.Sheet.NetAt(ToMm(editor, at.Value), editor.Grid.SizeMm / 2)
                     ?? throw new CommandException("LABEL: there is no net at the first point.");
                 editor.Checkpoint();
-                editor.Sheet.AddLabel(net, new Label { Position = ToMm(editor, place.Value) });
+                editor.Sheet.AddLabel(net, editor.LabelStyle.Make(ToMm(editor, place.Value)));
                 editor.NotifyChanged();
                 return "";
             default:
@@ -322,13 +339,27 @@ public sealed class JunctionTool(Editor editor) : ITool
 }
 
 /// <summary>LABEL: the first click picks the net, then its label follows the mouse until the second click places it.</summary>
+/// <summary>The options LABEL places labels with, set in the toolbar or on the command line (LABEL XREF R90).</summary>
+public sealed class LabelStyle
+{
+    public bool Xref { get; set; }
+    /// <summary>0, 90, 180 or 270.</summary>
+    public double Angle { get; set; }
+    public double Size { get; set; } = 1.778;
+    public int Ratio { get; set; } = 8;
+    public string Font { get; set; } = "proportional";
+
+    public Label Make(Point at) => new() { Position = at, Rotation = new Rotation(Angle, false), Xref = Xref, Size = Size, Ratio = Ratio, Font = Font };
+}
+
 public sealed class LabelTool(Editor editor) : ITool
 {
-    private const double Size = 1.778;
+    private LabelStyle Style => editor.LabelStyle;
+    private double Size => Style.Size;
 
     private Net? _net;
     private Point _cursor;
-    private Rotation _rotation;
+    private Rotation Direction => new(Style.Angle, false);
 
     public string Prompt => _net is null
         ? "LABEL: left-click a net. Esc ends."
@@ -344,7 +375,7 @@ public sealed class LabelTool(Editor editor) : ITool
             if (_net is null)
                 return Array.Empty<Wire>();
             var width = _net.Name.Length * Size * 0.8;
-            var transform = new Transform(_cursor, _rotation);
+            var transform = new Transform(_cursor, Direction);
             var corners = new[] { new Point(0, 0), new Point(width, 0), new Point(width, Size), new Point(0, Size) }.Select(transform.Apply).ToList();
             return corners.Select((c, i) => new Wire { From = c, To = corners[(i + 1) % 4], Width = 0.1, Layer = 95 }).ToList();
         }
@@ -361,7 +392,7 @@ public sealed class LabelTool(Editor editor) : ITool
         }
 
         editor.Checkpoint();
-        editor.Sheet.AddLabel(_net, new Label { Position = p, Size = Size, Rotation = _rotation });
+        editor.Sheet.AddLabel(_net, Style.Make(p));
         _net = null;
         editor.NotifyChanged();
     }
@@ -370,7 +401,7 @@ public sealed class LabelTool(Editor editor) : ITool
 
     public void RightClick(Point p)
     {
-        _rotation = _rotation.Rotated90();
+        Style.Angle = (Style.Angle + 90) % 360;
         editor.NotifyChanged();
     }
 

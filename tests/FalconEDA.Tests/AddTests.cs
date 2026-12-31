@@ -97,6 +97,53 @@ public sealed class AddTests : IDisposable
     }
 
     [Fact]
+    public void Name_in_small_letters_is_a_capital_name_and_cannot_take_another_part_s()
+    {
+        Run("ADD R0402@testlib (10 20);");
+        Run("ADD R0402@testlib (20 20);");
+        Assert.Throws<CommandException>(() => Run("NAME R2 r1;"));
+        Run("NAME R2 r7;");
+        Assert.Contains("R7", _editor.Schematic.Parts.Keys);
+    }
+
+    [Fact]
+    public void Move_with_ctrl_puts_the_part_origin_on_the_grid()
+    {
+        Run("GRID MM 1;");
+        Run("ADD R0402@testlib (10.3 20.4);");
+        var instance = Assert.Single(_editor.Sheet.Instances);
+
+        // Without Ctrl the part keeps its offset from the grid.
+        var plain = new MoveTool(_editor);
+        plain.Click(new Point(10, 20), 1, 1);
+        plain.Move(new Point(12, 20));
+        plain.Click(new Point(12, 20), 1, 1);
+        Assert.True(GeometryMath.SamePoint(new Point(12.3, 20.4), instance.Position));
+
+        _editor.ControlHeld = true;
+        var snapping = new MoveTool(_editor);
+        snapping.Click(new Point(12, 20), 1, 1);
+        snapping.Move(new Point(15, 21));
+        snapping.Click(new Point(15, 21), 1, 1);
+        Assert.True(GeometryMath.SamePoint(new Point(15, 21), instance.Position), instance.Position.ToString());
+    }
+
+    [Fact]
+    public void Delete_on_a_smashed_name_hides_it_and_reposition_shows_it_again()
+    {
+        Run("ADD R0402@testlib (10 20);");
+        var instance = Assert.Single(_editor.Sheet.Instances);
+        var name = Assert.Single(instance.Attributes);
+
+        new DeleteTool(_editor).Click(name.Position!.Value, 0.5, 1);
+        Assert.Single(_editor.Sheet.Instances);
+        Assert.Equal(AttributeDisplay.Off, Assert.Single(instance.Attributes).Display);
+
+        Run("REPOSITION R1;");
+        Assert.NotEqual(AttributeDisplay.Off, Assert.Single(instance.Attributes).Display);
+    }
+
+    [Fact]
     public void Add_places_a_named_part_with_only_its_device_set_in_the_schematic()
     {
         Run("ADD R0402@testlib (10 20);");

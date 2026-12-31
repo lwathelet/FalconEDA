@@ -280,6 +280,9 @@ public sealed partial class BoardEditor
         "RUN", "SAVE", "SCRIPT", "SET", "SHOW", "SIGNAL", "SMASH", "SPLIT", "TEXT", "UNDO", "VALUE", "VIA", "WINDOW", "WIRE", "WRITE",
     ];
 
+    /// <summary>The board commands, for the command line's suggestions.</summary>
+    public static IReadOnlyList<string> CommandNames => Verbs;
+
     // A command may be shortened as far as it stays clear (WIN, DISP, POLY), as in Eagle.
     private static string ResolveVerb(string word)
     {

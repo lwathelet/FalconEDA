@@ -28,6 +28,9 @@ public interface ITool
     /// <summary>Shapes to draw at the mouse while the tool runs (a circle or text being placed).</summary>
     Graphics? PreviewShapes => null;
 
+    /// <summary>An area being spanned with the mouse (GROUP), shown as a see-through box.</summary>
+    (Point A, Point B)? PreviewArea => null;
+
     /// <summary>After a click: where the mouse pointer should jump to (MOVE puts it on what it picked up), once.</summary>
     Point? TakePointerJump() => null;
 
@@ -151,6 +154,13 @@ public sealed class DeleteTool : ITool
         {
             _editor.Checkpoint();
             _editor.Sheet.SymbolPins.Remove(pin);
+            _editor.Sheet.Modified = true;
+        }
+        // A smashed name, value or other part text: hidden, not removed (REPOSITION shows it again).
+        else if (_editor.Sheet.TextAt(p, pickRadius) is PlacedAttribute { Display: not AttributeDisplay.Off } attribute)
+        {
+            _editor.Checkpoint();
+            attribute.Display = AttributeDisplay.Off;
             _editor.Sheet.Modified = true;
         }
         else if (_editor.Sheet.FindNearest(p, pickRadius) is { } wire)

@@ -8,7 +8,7 @@
         WindowState="Maximized"
         x:Class="FalconEDA.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/falcon.ico"
         Title="{Binding Title}">
 
     <Design.DataContext>
@@ -132,6 +132,9 @@
                 <MenuItem Header="_Show net or part" Command="{Binding RunTextCommand}" CommandParameter="SHOW" />
                 <MenuItem Header="_Info (properties)" Command="{Binding RunTextCommand}" CommandParameter="INFO" />
                 <MenuItem Header="_Mark (reference point)" Command="{Binding RunTextCommand}" CommandParameter="MARK" />
+            </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="_About FalconEDA..." Click="OnAbout" />
             </MenuItem>
         </Menu>
 
@@ -273,6 +276,42 @@
                 <TextBlock Text="Radius:" VerticalAlignment="Center" />
                 <TextBox Text="{Binding MiterRadiusText}" Width="60" VerticalAlignment="Center" ToolTip.Tip="Corner radius in the grid unit; 0 is a sharp corner" />
             </StackPanel>
+
+            <!-- While LABEL runs: plain or cross-reference label, direction, size, ratio and font -->
+            <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowLabelOptions}">
+                <Button Classes="palette" Classes.on="{Binding LabelPlain}" ToolTip.Tip="Plain label: the net name" Command="{Binding SetLabelXrefCommand}" CommandParameter="false">
+                    <Canvas Width="24" Height="24">
+                        <TextBlock Canvas.Left="3" Canvas.Top="4" Text="AB" FontSize="11" FontWeight="Bold" Foreground="#2F9E44" />
+                        <Path Data="M3,20 H21" Stroke="#2F9E44" StrokeThickness="1.6" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" Classes.on="{Binding LabelXref}" ToolTip.Tip="Cross-reference label: the net name in a flag, with the sheet it goes on to" Command="{Binding SetLabelXrefCommand}" CommandParameter="true">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M7,6 H22 V18 H7 L2,12 Z" Stroke="#2F9E44" StrokeThickness="1.4" StrokeJoin="Round" />
+                        <TextBlock Canvas.Left="8" Canvas.Top="5" Text="AB" FontSize="10" FontWeight="Bold" Foreground="#2F9E44" />
+                    </Canvas>
+                </Button>
+                <Border Width="1" Background="#D0D0D0" Margin="4,4" />
+                <Button Classes="palette" Classes.on="{Binding LabelR0}" ToolTip.Tip="Label reads to the right (R0)" Command="{Binding SetLabelAngleCommand}" CommandParameter="0">
+                    <Canvas Width="24" Height="24"><Path Data="M4,12 H18 M14,8 L19,12 L14,16" Stroke="#2B6CB0" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" /></Canvas>
+                </Button>
+                <Button Classes="palette" Classes.on="{Binding LabelR90}" ToolTip.Tip="Label reads upwards (R90)" Command="{Binding SetLabelAngleCommand}" CommandParameter="90">
+                    <Canvas Width="24" Height="24"><Path Data="M12,20 V6 M8,10 L12,5 L16,10" Stroke="#2B6CB0" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" /></Canvas>
+                </Button>
+                <Button Classes="palette" Classes.on="{Binding LabelR180}" ToolTip.Tip="Label reads to the left (R180)" Command="{Binding SetLabelAngleCommand}" CommandParameter="180">
+                    <Canvas Width="24" Height="24"><Path Data="M20,12 H6 M10,8 L5,12 L10,16" Stroke="#2B6CB0" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" /></Canvas>
+                </Button>
+                <Button Classes="palette" Classes.on="{Binding LabelR270}" ToolTip.Tip="Label reads downwards (R270)" Command="{Binding SetLabelAngleCommand}" CommandParameter="270">
+                    <Canvas Width="24" Height="24"><Path Data="M12,4 V18 M8,14 L12,19 L16,14" Stroke="#2B6CB0" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" /></Canvas>
+                </Button>
+                <Border Width="1" Background="#D0D0D0" Margin="4,4" />
+                <TextBlock Text="Size:" VerticalAlignment="Center" />
+                <TextBox Text="{Binding LabelSizeText}" Width="70" VerticalAlignment="Center" ToolTip.Tip="Text height in the grid unit" />
+                <TextBlock Text="Ratio:" VerticalAlignment="Center" Margin="6,0,0,0" />
+                <ComboBox ItemsSource="{Binding LabelRatios}" SelectedItem="{Binding LabelRatio}" VerticalAlignment="Center" ToolTip.Tip="Stroke width of the vector font, in % of the size" />
+                <TextBlock Text="Font:" VerticalAlignment="Center" Margin="6,0,0,0" />
+                <ComboBox ItemsSource="{Binding LabelFonts}" SelectedItem="{Binding LabelFont}" MinWidth="120" VerticalAlignment="Center" />
+            </StackPanel>
         </StackPanel>
 
         <!-- Status bar -->
@@ -287,13 +326,7 @@
             <TextBox Grid.Column="1" x:Name="CommandBox"
                      Text="{Binding CommandText}"
                      PlaceholderText="Type a command, e.g. NET (0 0) (1 0);"
-                     FontFamily="Consolas">
-                <TextBox.KeyBindings>
-                    <KeyBinding Gesture="Enter" Command="{Binding RunCommandCommand}" />
-                    <KeyBinding Gesture="Up" Command="{Binding HistoryPreviousCommand}" />
-                    <KeyBinding Gesture="Down" Command="{Binding HistoryNextCommand}" />
-                </TextBox.KeyBindings>
-            </TextBox>
+                     FontFamily="Consolas" />
         </Grid>
 
         <!-- Tool palette: two columns, own coloured icons (24 x 24 drawings) -->

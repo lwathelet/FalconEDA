@@ -49,11 +49,20 @@ public sealed class Editor
 
     public MiterStyle Miter { get; set; } = MiterStyle.Round;
 
+    /// <summary>How LABEL places its labels: plain or cross-reference, direction, size, ratio and font.</summary>
+    public LabelStyle LabelStyle { get; } = new();
+
+    /// <summary>Ctrl is held at the mouse: MOVE puts what it carries with its origin on the grid.</summary>
+    public bool ControlHeld { get; set; }
+
     /// <summary>Line styles Eagle knows.</summary>
     public static IReadOnlyList<string> LineStyles { get; } = ["continuous", "longdash", "shortdash", "dashdot"];
 
     /// <summary>The interactive tool waiting for mouse clicks, if any.</summary>
     public ITool? Tool { get; private set; }
+
+    /// <summary>The command whose tool is running (MOVE, NET...), to show its button pressed; null without a tool.</summary>
+    public string? ToolCommand { get; internal set; }
 
     /// <summary>The current group, shown highlighted; MOVE, COPY, CUT, ROTATE, MIRROR and Del act on it.</summary>
     public Selection Selection { get; } = new();
@@ -259,6 +268,8 @@ public sealed class Editor
     public void SetTool(ITool? tool)
     {
         Tool = tool;
+        if (tool is null)
+            ToolCommand = null;
         NotifyChanged();
     }
 

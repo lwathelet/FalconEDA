@@ -470,16 +470,9 @@ public sealed class GroupTool : ITool
     public string Prompt => "GROUP: click one corner, then the opposite one; what lies between is selected.";
     public bool SnapToGrid => false;
 
-    public IReadOnlyList<Wire> Preview
-    {
-        get
-        {
-            if (_first is not { } a)
-                return [];
-            var corners = new[] { a, new Point(_cursor.X, a.Y), _cursor, new Point(a.X, _cursor.Y) };
-            return Enumerable.Range(0, 4).Select(i => new Wire { From = corners[i], To = corners[(i + 1) % 4], Width = 0, Layer = 23, Style = "shortdash" }).ToList();
-        }
-    }
+    public IReadOnlyList<Wire> Preview => [];
+
+    public (Point A, Point B)? PreviewArea => _first is { } a ? (a, _cursor) : null;
 
     public void Click(Point p, double pickRadius, int clickCount)
     {

@@ -68,6 +68,64 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private bool _showWireOptions;
 
+    // While LABEL runs: plain or cross-reference, direction, size, ratio and font.
+    [ObservableProperty] private bool _showLabelOptions;
+    [ObservableProperty] private bool _labelPlain = true;
+    [ObservableProperty] private bool _labelXref;
+    [ObservableProperty] private bool _labelR0 = true;
+    [ObservableProperty] private bool _labelR90;
+    [ObservableProperty] private bool _labelR180;
+    [ObservableProperty] private bool _labelR270;
+    [ObservableProperty] private string _labelSizeText = "0.07";
+    [ObservableProperty] private int _labelRatio = 8;
+    [ObservableProperty] private string _labelFont = "proportional";
+
+    public IReadOnlyList<int> LabelRatios { get; } = Enumerable.Range(0, 32).ToList();
+    public IReadOnlyList<string> LabelFonts { get; } = ["vector", "proportional", "fixed"];
+
+    [RelayCommand]
+    private void SetLabelXref(string xref)
+    {
+        Editor.LabelStyle.Xref = xref == "true";
+        Editor.NotifyChanged();
+    }
+
+    [RelayCommand]
+    private void SetLabelAngle(string angle)
+    {
+        Editor.LabelStyle.Angle = double.Parse(angle, CultureInfo.InvariantCulture);
+        Editor.NotifyChanged();
+    }
+
+    // The size is typed in the grid unit, like the coordinates.
+    partial void OnLabelSizeTextChanged(string value)
+    {
+        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var size) && size > 0)
+            Editor.LabelStyle.Size = size * Editor.Grid.Unit.ToMm();
+    }
+
+    partial void OnLabelRatioChanged(int value) => Editor.LabelStyle.Ratio = value;
+
+    partial void OnLabelFontChanged(string value) => Editor.LabelStyle.Font = value;
+
+    // The buttons follow the style (a right click turns the label, LABEL XREF R90 sets it from the command line).
+    private void ShowLabelStyle()
+    {
+        var style = Editor.LabelStyle;
+        ShowLabelOptions = Editor.Tool is LabelTool;
+        LabelXref = style.Xref;
+        LabelPlain = !style.Xref;
+        LabelR0 = style.Angle == 0;
+        LabelR90 = style.Angle == 90;
+        LabelR180 = style.Angle == 180;
+        LabelR270 = style.Angle == 270;
+        // The size box shows the style's size, unless what is typed there already says it (or is being typed).
+        var unit = Editor.Grid.Unit.ToMm();
+        if (!ShowLabelOptions || double.TryParse(LabelSizeText, NumberStyles.Float, CultureInfo.InvariantCulture, out var typed)
+            && Math.Abs(typed * unit - style.Size) > 1e-6)
+            LabelSizeText = (style.Size / unit).ToString("0.####", CultureInfo.InvariantCulture);
+    }
+
     [ObservableProperty]
     private bool _showNetClass;
 
@@ -446,6 +504,7 @@ public partial class MainViewModel : ViewModelBase
             Status = "";
         _lastTool = Editor.Tool;
         ShowWireOptions = Editor.Tool is PolylineTool;
+        ShowLabelStyle();
         ShowNetClass = Editor.Tool is PolylineTool { IsNet: true };
         // LAYER and CLASS change the lists and the choices; the toolbar follows.
         var layers = DrawingLayers();
