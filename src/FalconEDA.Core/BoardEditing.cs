@@ -11,8 +11,9 @@ public sealed class BoardGroup
     public List<Rectangle> Rectangles { get; } = new();
     public List<Text> Texts { get; } = new();
     public List<Hole> Holes { get; } = new();
+    public List<Dimension> Dimensions { get; } = new();
 
-    public int Count => Elements.Count + Wires.Count + Vias.Count + Polygons.Count + Circles.Count + Rectangles.Count + Texts.Count + Holes.Count;
+    public int Count => Elements.Count + Wires.Count + Vias.Count + Polygons.Count + Circles.Count + Rectangles.Count + Texts.Count + Holes.Count + Dimensions.Count;
 }
 
 /// <summary>One element as it was: everything about it that can be edited.</summary>
@@ -41,6 +42,8 @@ public sealed record BoardSnapshot(
 
     /// <summary>The copper polygons poured then (RIPUP @ takes them back to their outline).</summary>
     public IReadOnlyDictionary<Polygon, IReadOnlyList<Polygon>>? Poured { get; init; }
+
+    public IReadOnlyList<Dimension> Dimensions { get; init; } = [];
 }
 
 /// <summary>Picking and changing what is on a board: elements, tracks, vias.</summary>
@@ -403,6 +406,8 @@ public sealed partial class Board
             Consider(t, Math.Max(0, t.Position.DistanceTo(p) - t.Size));
         foreach (var h in Holes)
             Consider(h, Math.Max(0, h.Position.DistanceTo(p) - h.Drill / 2));
+        foreach (var d in Plain.Dimensions)
+            Consider(d, d.DistanceTo(p));
         foreach (var r in Plain.Rectangles)
         {
             var inside = p.X >= r.Min.X && p.X <= r.Max.X && p.Y >= r.Min.Y && p.Y <= r.Max.Y;
@@ -439,6 +444,7 @@ public sealed partial class Board
         group.Rectangles.AddRange(Plain.Rectangles.Where(r => In(r.Min) && In(r.Max)));
         group.Texts.AddRange(Plain.Texts.Where(t => In(t.Position)));
         group.Holes.AddRange(Holes.Where(h => In(h.Position)));
+        group.Dimensions.AddRange(Plain.Dimensions.Where(d => d.Points.All(In)));
         return group;
     }
 
@@ -490,6 +496,8 @@ public sealed partial class Board
             text.Position += delta;
         foreach (var hole in group.Holes)
             hole.Position += delta;
+        foreach (var dimension in group.Dimensions)
+            dimension.Move(delta);
     }
 
     /// <summary>Deletes a group's tracks, vias and drawing (parts are deleted in the schematic).</summary>
@@ -507,6 +515,7 @@ public sealed partial class Board
         Plain.Rectangles.RemoveAll(group.Rectangles.Contains);
         Plain.Texts.RemoveAll(group.Texts.Contains);
         Holes.RemoveAll(group.Holes.Contains);
+        Plain.Dimensions.RemoveAll(group.Dimensions.Contains);
         foreach (var polygon in group.Polygons)
             Poured.Remove(polygon);
     }
@@ -522,6 +531,7 @@ public sealed partial class Board
         {
             Rules = Rules.Clone(),
             Poured = new Dictionary<Polygon, IReadOnlyList<Polygon>>(Poured),
+            Dimensions = Plain.Dimensions.Select(d => d.Clone()).ToList(),
         };
 
     public void Restore(BoardSnapshot snapshot)
@@ -571,6 +581,8 @@ public sealed partial class Board
         Plain.Texts.AddRange(snapshot.Texts.Select(t => t.Clone()));
         Holes.Clear();
         Holes.AddRange(snapshot.Holes.Select(h => h.Clone()));
+        Plain.Dimensions.Clear();
+        Plain.Dimensions.AddRange(snapshot.Dimensions.Select(d => d.Clone()));
         if (snapshot.Rules is { } rules)
             Rules.CopyFrom(rules);
         // A pour no longer of this board's polygons is dropped.

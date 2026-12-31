@@ -164,11 +164,12 @@ public sealed partial class Sheet
         Text t => t.Position,
         Rectangle r => new Point((r.Min.X + r.Max.X) / 2, (r.Min.Y + r.Max.Y) / 2),
         Polygon p => p.Vertices.Count == 0 ? new Point(0, 0) : p.Vertices[0],
+        Dimension d => d.At,
         _ => new Point(0, 0),
     };
 
     private IEnumerable<object> PlainShapes() =>
-        Plain.Circles.Cast<object>().Concat(Plain.Rectangles).Concat(Plain.Polygons).Concat(Plain.Texts);
+        Plain.Circles.Cast<object>().Concat(Plain.Rectangles).Concat(Plain.Polygons).Concat(Plain.Texts).Concat(Plain.Dimensions);
 
     /// <summary>Everything inside the rectangle: parts by their origin, wires by their ends, labels by position.</summary>
     public Selection SelectIn(Rect rect)
@@ -185,7 +186,12 @@ public sealed partial class Sheet
                 selection.WireEnds.Add((wire, true));
         }
         selection.Labels.UnionWith(Nets.Concat(Busses).SelectMany(n => n.Labels).Where(l => Inside(l.Position)));
-        selection.Shapes.UnionWith(PlainShapes().Where(s => s is Polygon polygon ? polygon.Vertices.All(Inside) : Inside(Anchor(s))));
+        selection.Shapes.UnionWith(PlainShapes().Where(s => s switch
+        {
+            Polygon polygon => polygon.Vertices.All(Inside),
+            Dimension dimension => dimension.Points.All(Inside),
+            _ => Inside(Anchor(s)),
+        }));
         selection.SymbolPins.UnionWith(SymbolPins.Where(p => Inside(p.Position)));
         selection.Contacts.UnionWith(Pads.Cast<object>().Concat(Smds).Concat(Holes).Where(c => Inside(ContactPosition(c))));
         return selection;
@@ -283,6 +289,12 @@ public sealed partial class Sheet
                     break;
                 case Polygon polygon:
                     polygon.Vertices = polygon.Vertices.Select(map).ToList();
+                    break;
+                case Dimension dimension:
+                    dimension.Transform(map);
+                    // A mirrored angle still turns counter-clockwise: its legs change places.
+                    if (mirror && dimension.Type == DimensionType.Angle)
+                        (dimension.To, dimension.At) = (dimension.At, dimension.To);
                     break;
                 case Rectangle rectangle:
                     // Turned in steps of 90 degrees, a rectangle stays upright: its new corners give it again.
@@ -616,6 +628,11 @@ public sealed partial class Sheet
                     rectangle.Max += delta;
                     Plain.Rectangles.Add(rectangle);
                     break;
+                case Dimension dimension:
+                    dimension.Source = null;
+                    dimension.Move(delta);
+                    Plain.Dimensions.Add(dimension);
+                    break;
             }
             pasted.Shapes.Add(shape);
         }
@@ -680,6 +697,7 @@ public sealed partial class Sheet
         Text t => t.Clone(),
         Polygon p => p.Clone(),
         Rectangle r => r.Clone(),
+        Dimension d => d.Clone(),
         _ => shape,
     };
 

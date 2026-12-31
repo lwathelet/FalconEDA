@@ -226,6 +226,9 @@ public static class BoardView
     private static void Add(Graphics to, Graphics from, Transform transform, Func<int, int> layer, Func<string, string?>? text, bool keepMirror)
     {
         var mirror = transform.Rotation.Mirror;
+        // Dimensions as the lines, arrows and texts they are drawn with, already in place.
+        if (from.Dimensions.Count > 0)
+            Add(to, Dimension.Drawn(from.Dimensions, transform.Apply, mirror), Transform.Identity, layer, text, keepMirror);
         foreach (var w in from.Wires)
         {
             to.Wires.Add(new Wire

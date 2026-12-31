@@ -264,6 +264,14 @@
                         <Path Data="M4,6 H20 V18 H4 Z" Fill="#DDE7F3" Stroke="#2B6CB0" StrokeThickness="1.6" />
                     </Canvas>
                 </Button>
+                <Button Classes="palette" ToolTip.Tip="Dimension: click a line, arc, circle or hole, or the points; right-click changes the kind (DIMENSION)" Command="{Binding RunTextCommand}" CommandParameter="DIMENSION">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M3,8 V20 M21,8 V20" Stroke="#868E96" StrokeThickness="1.6" />
+                        <Path Data="M4,15 H20" Stroke="#495057" StrokeThickness="1.4" />
+                        <Path Data="M4,15 L8,12.5 L8,17.5 Z M20,15 L16,12.5 L16,17.5 Z" Fill="#495057" />
+                        <Path Data="M9,9 H15" Stroke="#1C7ED6" StrokeThickness="2" />
+                    </Canvas>
+                </Button>
                 <Button Classes="palette" IsVisible="{Binding IsPackage}" ToolTip.Tip="Pad, through-hole: click to place, right-click turns (PAD)" Command="{Binding RunTextCommand}" CommandParameter="PAD">
                     <Canvas Width="24" Height="24">
                         <Path Data="M3,12 A9,9 0 1 0 21,12 A9,9 0 1 0 3,12 Z M8,12 A4,4 0 1 1 16,12 A4,4 0 1 1 8,12 Z" Fill="#2F9E44" />

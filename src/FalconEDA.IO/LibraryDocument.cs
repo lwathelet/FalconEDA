@@ -264,6 +264,7 @@ public sealed partial class LibraryDocument
         sheet.Plain.Rectangles.AddRange(symbol.Graphics.Rectangles);
         sheet.Plain.Polygons.AddRange(symbol.Graphics.Polygons);
         sheet.Plain.Texts.AddRange(symbol.Graphics.Texts);
+        sheet.Plain.Dimensions.AddRange(symbol.Graphics.Dimensions);
         sheet.SymbolPins.AddRange(symbol.Pins);
         return schematic;
     }
@@ -296,6 +297,7 @@ public sealed partial class LibraryDocument
         sheet.Plain.Rectangles.AddRange(package.Graphics.Rectangles);
         sheet.Plain.Polygons.AddRange(package.Graphics.Polygons);
         sheet.Plain.Texts.AddRange(package.Graphics.Texts);
+        sheet.Plain.Dimensions.AddRange(package.Graphics.Dimensions);
         sheet.Pads.AddRange(package.Pads);
         sheet.Smds.AddRange(package.Smds);
         sheet.Holes.AddRange(package.Holes);

@@ -24,6 +24,12 @@ public static class SymbolWriter
         ["pad"] = new() { ["name"] = null, ["x"] = null, ["y"] = null, ["drill"] = null, ["diameter"] = "0", ["shape"] = "round", ["rot"] = "R0" },
         ["smd"] = new() { ["name"] = null, ["x"] = null, ["y"] = null, ["dx"] = null, ["dy"] = null, ["layer"] = null, ["roundness"] = "0", ["rot"] = "R0" },
         ["hole"] = new() { ["x"] = null, ["y"] = null, ["drill"] = null },
+        ["dimension"] = new()
+        {
+            ["x1"] = null, ["y1"] = null, ["x2"] = null, ["y2"] = null, ["x3"] = null, ["y3"] = null, ["layer"] = null, ["dtype"] = "parallel",
+            ["width"] = "0.13", ["extwidth"] = "0", ["extlength"] = "0", ["extoffset"] = "0", ["textsize"] = null, ["textratio"] = "8",
+            ["unit"] = "mm", ["precision"] = "2", ["visible"] = "no",
+        },
         // Vias keep shape and alwaysstop.
         ["via"] = new() { ["x"] = null, ["y"] = null, ["extent"] = null, ["drill"] = null, ["diameter"] = "0", ["shape"] = "round" },
     };
@@ -57,7 +63,7 @@ public static class SymbolWriter
     private static void WriteElement(XElement symbol, Graphics graphics, IEnumerable<object> contents)
     {
         var objects = graphics.Wires.Cast<object>()
-            .Concat(graphics.Polygons).Concat(graphics.Texts).Concat(contents).Concat(graphics.Circles).Concat(graphics.Rectangles)
+            .Concat(graphics.Polygons).Concat(graphics.Texts).Concat(contents).Concat(graphics.Circles).Concat(graphics.Rectangles).Concat(graphics.Dimensions)
             .ToList();
         var bySource = new Dictionary<XElement, object>();
         foreach (var o in objects)
@@ -149,6 +155,7 @@ public static class SymbolWriter
         Rectangle r => EagleSchematicWriter.RectangleElement(r),
         Polygon p => EagleSchematicWriter.PolygonElement(p),
         Text t => EagleSchematicWriter.TextElement(t),
+        Dimension d => EagleSchematicWriter.DimensionElement(d),
         Pin p => PinElement(p),
         _ => throw new ArgumentException("Not a symbol object.", nameof(o)),
     };
@@ -160,6 +167,7 @@ public static class SymbolWriter
         Rectangle r => r.Source,
         Polygon p => p.Source,
         Text t => t.Source,
+        Dimension d => d.Source,
         Pin p => p.Source,
         Pad pad => pad.Source,
         Smd smd => smd.Source,
@@ -177,6 +185,7 @@ public static class SymbolWriter
             case Rectangle r: r.Source = source; break;
             case Polygon p: p.Source = source; break;
             case Text t: t.Source = source; break;
+            case Dimension d: d.Source = source; break;
             case Pin p: p.Source = source; break;
             case Pad pad: pad.Source = source; break;
             case Smd smd: smd.Source = source; break;

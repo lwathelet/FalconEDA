@@ -21,6 +21,12 @@ public sealed partial class Sheet
         Modified = true;
     }
 
+    public void AddDimension(Dimension dimension)
+    {
+        Plain.Dimensions.Add(dimension);
+        Modified = true;
+    }
+
     public void AddText(Text text)
     {
         Plain.Texts.Add(text);
@@ -35,6 +41,11 @@ public sealed partial class Sheet
             var shown = new TextPrimitive(text.Value, text.Position, text.Size, text.Rotation.Angle, text.Align, text.Layer);
             if (shown.Contains(p, radius))
                 return text;
+        }
+        foreach (var dimension in Plain.Dimensions)
+        {
+            if (dimension.DistanceTo(p) <= radius)
+                return dimension;
         }
         foreach (var circle in Plain.Circles)
         {
@@ -64,6 +75,7 @@ public sealed partial class Sheet
             Circle c => Plain.Circles.Remove(c),
             Rectangle r => Plain.Rectangles.Remove(r),
             Polygon p => Plain.Polygons.Remove(p),
+            Dimension d => Plain.Dimensions.Remove(d),
             _ => false,
         };
         Modified |= removed;

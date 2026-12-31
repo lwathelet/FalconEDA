@@ -752,6 +752,14 @@ public sealed class EditorCanvas : Control
                 case Text text:
                     DrawText(context, new TextPrimitive(text.Value, text.Position, text.Size, text.Rotation.Angle, text.Align, text.Layer), BrightBrush(text.Layer));
                     break;
+                case Dimension dimension:
+                    var drawn = Dimension.Drawn([dimension], q => q, false);
+                    foreach (var line in drawn.Wires)
+                        Bright(new Wire { From = line.From, To = line.To, Width = Math.Max(line.Width, 0.2), Layer = line.Layer, Curve = line.Curve });
+                    foreach (var arrow in drawn.Polygons)
+                        for (var i = 0; i < arrow.Vertices.Count; i++)
+                            Bright(new Wire { From = arrow.Vertices[i], To = arrow.Vertices[(i + 1) % arrow.Vertices.Count], Width = 0.2, Layer = arrow.Layer });
+                    break;
             }
         }
         // Pads, SMDs and holes of a package being edited: their outlines, bright.

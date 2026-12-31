@@ -121,6 +121,7 @@ public static class EagleSchematicWriter
         WritePlain(plain, "polygon", shapes.Polygons, p => p.Source, (p, e) => p.Source = e, PolygonElement, (e, p) => SymbolWriter.Update(e, PolygonElement(p)));
         WritePlain(plain, "text", shapes.Texts, t => t.Source, (t, e) => t.Source = e, TextElement, (e, t) => SymbolWriter.Update(e, TextElement(t)));
         WritePlain(plain, "circle", shapes.Circles, c => c.Source, (c, e) => c.Source = e, CircleElement, (e, c) => SymbolWriter.Update(e, CircleElement(c)));
+        WritePlain(plain, "dimension", shapes.Dimensions, d => d.Source, (d, e) => d.Source = e, DimensionElement, (e, d) => SymbolWriter.Update(e, DimensionElement(d)));
         WritePlain(plain, "rectangle", shapes.Rectangles, r => r.Source, (r, e) => r.Source = e, RectangleElement, (e, r) => SymbolWriter.Update(e, RectangleElement(r)));
 
         var instances = GetOrAdd(element, "instances", "description", "plain", "moduleinsts");
@@ -782,6 +783,21 @@ public static class EagleSchematicWriter
             setSource(item, created);
         }
     }
+
+    /// <summary>A dimension as the file has it: defaults (parallel, 0.13 wide, mm, 2 places...) left out.</summary>
+    internal static XElement DimensionElement(Dimension d) => new("dimension",
+        Coord("x1", d.From.X), Coord("y1", d.From.Y), Coord("x2", d.To.X), Coord("y2", d.To.Y), Coord("x3", d.At.X), Coord("y3", d.At.Y),
+        new XAttribute("layer", d.Layer),
+        d.Type == DimensionType.Parallel ? null : new XAttribute("dtype", Dimension.TypeName(d.Type)),
+        Math.Abs(d.Width - 0.13) < 1e-9 ? null : Coord("width", d.Width),
+        d.ExtWidth == 0 ? null : Coord("extwidth", d.ExtWidth),
+        d.ExtLength == 0 ? null : Coord("extlength", d.ExtLength),
+        d.ExtOffset == 0 ? null : Coord("extoffset", d.ExtOffset),
+        Coord("textsize", d.TextSize),
+        d.TextRatio == 8 ? null : new XAttribute("textratio", d.TextRatio),
+        d.Unit == "mm" ? null : new XAttribute("unit", d.Unit),
+        d.Precision == 2 ? null : new XAttribute("precision", d.Precision),
+        d.ShowUnit ? new XAttribute("visible", "yes") : null);
 
     internal static XElement CircleElement(Circle c) => new("circle",
         Coord("x", c.Center.X), Coord("y", c.Center.Y), Coord("radius", c.Radius), Coord("width", c.Width), new XAttribute("layer", c.Layer));

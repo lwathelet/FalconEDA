@@ -240,7 +240,7 @@ public sealed partial class BoardEditor
             "RIPUP" => StartRipup, "ROUTE" => StartRoute, "VIA" => StartVia, "NAME" => StartName, "VALUE" => StartValue,
             "SMASH" => StartSmash, "INFO" => StartInfo, "SHOW" => StartShow, "WIRE" or "LINE" => StartWire, "POLYGON" => StartPolygon,
             "RECT" => StartRect, "CIRCLE" => StartCircle, "TEXT" => null, "HOLE" => StartHole, "GROUP" => StartGroup,
-            "OPTIMIZE" => StartOptimize,
+            "OPTIMIZE" => StartOptimize, "DIMENSION" => StartDimension,
             _ => throw new CommandException($"{line.Verb} is not a board command FalconEDA knows."),
         };
         ToolOptions(verb, args, line);
@@ -275,7 +275,7 @@ public sealed partial class BoardEditor
 
     private static readonly string[] Verbs =
     [
-        "ARC", "ASSIGN", "CAM", "CHANGE", "CIRCLE", "DELETE", "DISPLAY", "DRC", "ERRORS", "GRID", "GROUP", "HOLE", "INFO", "LAYER",
+        "ARC", "ASSIGN", "CAM", "CHANGE", "CIRCLE", "DELETE", "DIMENSION", "DISPLAY", "DRC", "ERRORS", "GRID", "GROUP", "HOLE", "INFO", "LAYER",
         "LINE", "LOCK", "MARK", "MEANDER", "MENU", "MIRROR", "MITER", "MOVE", "NAME", "OPTIMIZE", "POLYGON", "RATSNEST", "RECT", "REDO", "RIPUP", "ROTATE", "ROUTE",
         "RUN", "SAVE", "SCRIPT", "SET", "SHOW", "SIGNAL", "SMASH", "SPLIT", "TEXT", "UNDO", "VALUE", "VIA", "WINDOW", "WIRE", "WRITE",
     ];
@@ -321,6 +321,11 @@ public sealed partial class BoardEditor
                 case "HOLE" when isNumber:
                     Drill = length;
                     break;
+                case "DIMENSION" when Enum.TryParse<DimensionType>(word, ignoreCase: true, out var dtype) && !isNumber:
+                    DimensionType = dtype;
+                    break;
+                case "DIMENSION":
+                    throw new CommandException($"DIMENSION: {word} is not PARALLEL, HORIZONTAL, VERTICAL, RADIUS, DIAMETER, ANGLE or LEADER.");
                 case "VIA" when isNumber:
                     ViaDiameter = length;
                     break;
@@ -628,7 +633,8 @@ public sealed partial class BoardEditor
 
     // CHANGE what value [clicks]: on what is at the clicks, or (without) as the value for what is clicked next.
     private static readonly string[] ChangeOptions =
-        ["WIDTH", "LAYER", "DRILL", "DIAMETER", "SHAPE", "SIZE", "RATIO", "FONT", "CLASS", "ISOLATE", "RANK", "ORPHANS", "THERMALS", "ALIGN", "POUR", "SPACING"];
+        ["WIDTH", "LAYER", "DRILL", "DIAMETER", "SHAPE", "SIZE", "RATIO", "FONT", "CLASS", "ISOLATE", "RANK", "ORPHANS", "THERMALS", "ALIGN", "POUR", "SPACING",
+         "DLINE", "DUNIT"];
 
     private string Change(string what, IReadOnlyList<string> values, IReadOnlyList<BoardLine.Click> clicks)
     {
@@ -654,7 +660,8 @@ public sealed partial class BoardEditor
                     return Tool!.Prompt;
                 }
                 var width = Width;
-                at = p => TrackOrLineAt(p) is { } w ? () => w.Width = width : null;
+                at = p => TrackOrLineAt(p) is { } w ? () => w.Width = width
+                    : Board.DrawingAt(p, Radius) is Dimension d ? () => d.Width = width : null;
                 label = "width";
                 break;
             }
@@ -667,7 +674,8 @@ public sealed partial class BoardEditor
                     return Tool!.Prompt;
                 }
                 var layer = Layer;
-                at = p => TrackOrLineAt(p) is { } w ? () => w.Layer = layer : null;
+                at = p => TrackOrLineAt(p) is { } w ? () => w.Layer = layer
+                    : Board.DrawingAt(p, Radius) is Dimension d ? () => d.Layer = layer : null;
                 label = "layer";
                 break;
             }
@@ -709,14 +717,16 @@ public sealed partial class BoardEditor
             {
                 var size = Length();
                 TextSize = size;
-                at = p => TextAt(p, t => t.Size = size, a => a.Size = size);
+                at = p => TextAt(p, t => t.Size = size, a => a.Size = size)
+                    ?? (Board.DrawingAt(p, Radius) is Dimension d ? () => d.TextSize = size : null);
                 label = "text size";
                 break;
             }
             case "RATIO":
             {
                 var ratio = int.TryParse(value.TrimEnd('%'), out var r) ? Math.Clamp(r, 0, 31) : throw new CommandException($"CHANGE RATIO: {value} is not a number.");
-                at = p => TextAt(p, t => t.Ratio = ratio, a => a.Ratio = ratio);
+                at = p => TextAt(p, t => t.Ratio = ratio, a => a.Ratio = ratio)
+                    ?? (Board.DrawingAt(p, Radius) is Dimension d ? () => d.TextRatio = ratio : null);
                 label = "text ratio";
                 break;
             }
@@ -783,6 +793,40 @@ public sealed partial class BoardEditor
             }
             case "POUR" or "SPACING":
                 return $"CHANGE {what}: FalconEDA pours polygons solid; the line is let through.";
+            case "DLINE":
+            {
+                // CHANGE DLINE width [extension width [extension length [gap]]].
+                var lengths = values.Select(v => line.Length(v)).ToList();
+                var style = DimensionStyle;
+                style.Width = lengths[0];
+                if (lengths.Count > 1) style.ExtWidth = lengths[1];
+                if (lengths.Count > 2) style.ExtLength = lengths[2];
+                if (lengths.Count > 3) style.ExtOffset = lengths[3];
+                var (w, ew, el, eo) = (style.Width, style.ExtWidth, style.ExtLength, style.ExtOffset);
+                at = p => Board.DrawingAt(p, Radius) is Dimension d ? () => (d.Width, d.ExtWidth, d.ExtLength, d.ExtOffset) = (w, ew, el, eo) : null;
+                label = "dimension lines";
+                value = string.Join(" ", values);
+                break;
+            }
+            case "DUNIT":
+            {
+                // CHANGE DUNIT unit [ON|OFF [precision]]: the unit shown, whether it is written, and the decimals.
+                var style = DimensionStyle;
+                var unit = values[0].ToLowerInvariant() switch
+                {
+                    "mm" or "mil" or "mic" => values[0].ToLowerInvariant(),
+                    "inch" or "in" => "inch",
+                    _ => throw new CommandException($"CHANGE DUNIT: {values[0]} is not MM, MIL, INCH or MIC."),
+                };
+                style.Unit = unit;
+                if (values.Count > 1) style.ShowUnit = values[1].ToUpperInvariant() is "ON" or "YES" or "1";
+                if (values.Count > 2) style.Precision = int.TryParse(values[2], out var n) ? Math.Clamp(n, 0, 6) : style.Precision;
+                var (u, show, precision) = (style.Unit, style.ShowUnit, style.Precision);
+                at = p => Board.DrawingAt(p, Radius) is Dimension d ? () => (d.Unit, d.ShowUnit, d.Precision) = (u, show, precision) : null;
+                label = "dimension unit";
+                value = string.Join(" ", values);
+                break;
+            }
             default:
                 throw new CommandException($"CHANGE {what} is not known on the board (WIDTH, LAYER, DRILL, DIAMETER, SHAPE, SIZE, RATIO, FONT, CLASS, ISOLATE, RANK, ORPHANS, THERMALS).");
         }

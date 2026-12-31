@@ -18,6 +18,7 @@ public static partial class CommandExecutor
         ["CHANGE"] = ChangeCommand,
         ["CLASS"] = ClassCommand,
         ["CIRCLE"] = CircleCommand,
+        ["DIMENSION"] = DimensionCommand,
         ["COPY"] = Copy,
         ["CUT"] = Cut,
         ["DELETE"] = Delete,

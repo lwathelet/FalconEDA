@@ -35,7 +35,7 @@ public sealed partial class BoardEditor
         Group = group is { Count: > 0 } ? group : null;
         HighlightRequested?.Invoke(Group is null ? null : GroupOutlines(Group), Layer);
         if (Group is not null)
-            Say($"Group: {Group.Elements.Count} parts, {Group.Wires.Count} tracks and lines, {Group.Vias.Count} vias, {Group.Polygons.Count + Group.Circles.Count + Group.Rectangles.Count + Group.Texts.Count + Group.Holes.Count} other. MOVE in it to carry it, DELETE to remove its tracks and drawing.");
+            Say($"Group: {Group.Elements.Count} parts, {Group.Wires.Count} tracks and lines, {Group.Vias.Count} vias, {Group.Polygons.Count + Group.Circles.Count + Group.Rectangles.Count + Group.Texts.Count + Group.Holes.Count + Group.Dimensions.Count} other. MOVE in it to carry it, DELETE to remove its tracks and drawing.");
     }
 
     /// <summary>Deletes the group's tracks, vias and drawing.</summary>
@@ -82,6 +82,38 @@ public sealed partial class BoardEditor
 
     /// <summary>Size of new texts in mm.</summary>
     public double TextSize { get; set; } = 1.27;
+
+    /// <summary>The kind of dimension DIMENSION draws next (a right-click changes it).</summary>
+    public DimensionType DimensionType { get; set; }
+
+    /// <summary>How new dimensions are drawn: line widths, extension lines, unit and precision (CHANGE DLINE, DUNIT).</summary>
+    public Dimension DimensionStyle { get; } = new() { From = default, To = default, At = default };
+
+    /// <summary>DIMENSION; on copper it draws on the Measures layer (47), or tDocu (51) where there is none.</summary>
+    public void StartDimension()
+    {
+        if (Copper(Layer))
+            Layer = Board.Layers.Any(l => l.Number == 47) ? 47 : 51;
+        DimensionStyle.Unit = GridSettings.Unit switch { Unit.Mil => "mil", Unit.Inch => "inch", Unit.Mic => "mic", _ => "mm" };
+        Use(new DimensionTool(new BoardDimensionHost(this)));
+    }
+
+    private sealed class BoardDimensionHost(BoardEditor editor) : IDimensionHost
+    {
+        public DimensionType DimensionType { get => editor.DimensionType; set => editor.DimensionType = value; }
+        public Dimension DimensionStyle => editor.DimensionStyle;
+        public int Layer => editor.Layer;
+        public double TextSize => editor.TextSize;
+
+        public object? MeasurableAt(Point p, double radius) =>
+            editor.Board.DrawingAt(p, radius) is { } drawing and (Wire or Circle or Hole) ? drawing
+            : editor.Board.TrackAt(p, radius) is var (_, track) ? track : null;
+
+        public void AddDimension(Dimension dimension) => editor.Edit(() => editor.Board.Plain.Dimensions.Add(dimension));
+        public void Say(string text) => editor.Say(text);
+        public void Refresh() => editor.Refresh();
+        public void LeaveTool() => editor.Use(null);
+    }
 
     private double Radius => Grid / 2;
 
@@ -350,6 +382,24 @@ public sealed partial class BoardEditor
         ]),
         Polygon poly => new ObjectInfo("Polygon", [new("Width", Mm(poly.Width), Apply: v => poly.Width = Number(v, poly.Width)), new("Layer", poly.Layer.ToString(CultureInfo.InvariantCulture))]),
         Rectangle r => new ObjectInfo("Rectangle", [new("Layer", r.Layer.ToString(CultureInfo.InvariantCulture), Apply: v => r.Layer = int.TryParse(v, out var l) ? l : r.Layer)]),
+        Dimension d => new ObjectInfo("Dimension",
+        [
+            new("Measured", d.Label()),
+            new("Type", Dimension.TypeName(d.Type), ["parallel", "horizontal", "vertical", "radius", "diameter", "angle", "leader"], v =>
+            {
+                d.Type = Dimension.ParseType(v);
+                d.Normalize();
+            }),
+            new("Unit", d.Unit, ["mm", "mil", "inch", "mic"], v => d.Unit = v),
+            new("Precision", d.Precision.ToString(CultureInfo.InvariantCulture), Apply: v => d.Precision = int.TryParse(v, out var n) ? Math.Clamp(n, 0, 6) : d.Precision),
+            new("Show unit", d.ShowUnit ? "yes" : "no", ["yes", "no"], v => d.ShowUnit = v == "yes"),
+            new("Text size", Mm(d.TextSize), Apply: v => d.TextSize = Number(v, d.TextSize)),
+            new("Width", Mm(d.Width), Apply: v => d.Width = Number(v, d.Width)),
+            new("Extension width (0: as the line)", Mm(d.ExtWidth), Apply: v => d.ExtWidth = Number(v, d.ExtWidth)),
+            new("Extension past the line", Mm(d.ExtLength), Apply: v => d.ExtLength = Number(v, d.ExtLength)),
+            new("Gap at the points", Mm(d.ExtOffset), Apply: v => d.ExtOffset = Number(v, d.ExtOffset)),
+            new("Layer", d.Layer.ToString(CultureInfo.InvariantCulture), Apply: v => d.Layer = int.TryParse(v, out var l) ? l : d.Layer),
+        ]),
         _ => new ObjectInfo("Object", []),
     };
 

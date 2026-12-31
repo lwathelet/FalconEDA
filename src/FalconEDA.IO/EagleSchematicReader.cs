@@ -300,6 +300,7 @@ public static class EagleSchematicReader
     internal static void ReadGraphics(XElement element, Graphics graphics)
     {
         graphics.Wires.AddRange(element.Elements("wire").Select(ReadWire));
+        graphics.Dimensions.AddRange(element.Elements("dimension").Select(ReadDimension));
 
         foreach (var c in element.Elements("circle"))
             graphics.Circles.Add(new Circle { Center = Pt(c, "x", "y"), Radius = Dbl(c, "radius"), Width = Dbl(c, "width"), Layer = Int(c, "layer"), Source = c });
@@ -359,6 +360,25 @@ public static class EagleSchematicReader
             });
         }
     }
+
+    internal static Dimension ReadDimension(XElement d) => new()
+    {
+        From = Pt(d, "x1", "y1"),
+        To = Pt(d, "x2", "y2"),
+        At = Pt(d, "x3", "y3"),
+        Layer = Int(d, "layer"),
+        Type = Dimension.ParseType((string?)d.Attribute("dtype")),
+        Width = Dbl(d, "width", 0.13),
+        ExtWidth = Dbl(d, "extwidth"),
+        ExtLength = Dbl(d, "extlength"),
+        ExtOffset = Dbl(d, "extoffset"),
+        TextSize = Dbl(d, "textsize", 1.27),
+        TextRatio = Int(d, "textratio", 8),
+        Unit = Str(d, "unit", "mm"),
+        Precision = Int(d, "precision", 2),
+        ShowUnit = Str(d, "visible", "no") == "yes",
+        Source = d,
+    };
 
     internal static Wire ReadWire(XElement w) => new()
     {

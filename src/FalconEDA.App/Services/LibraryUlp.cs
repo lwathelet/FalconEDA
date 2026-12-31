@@ -89,6 +89,7 @@ public static class LibraryUlp
         to.Polygons.AddRange(from.Polygons);
         to.Texts.AddRange(from.Texts);
         to.Frames.AddRange(from.Frames);
+        to.Dimensions.AddRange(from.Dimensions);
     }
 
     /// <summary>For a window that takes no commands: what a ULP hands back is told as not run.</summary>

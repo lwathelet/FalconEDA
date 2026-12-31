@@ -63,6 +63,7 @@ public static partial class CommandExecutor
                             case Polygon g: g.Layer = layer; break;
                             case Rectangle rect: rect.Layer = layer; break;
                             case Text t: t.Layer = layer; break;
+                            case Dimension d: d.Layer = layer; break;
                             default: return false;
                         }
                         return true;
@@ -81,6 +82,7 @@ public static partial class CommandExecutor
                             case Wire w: w.Width = width; break;
                             case Circle c: c.Width = width; break;
                             case Polygon g: g.Width = width; break;
+                            case Dimension d: d.Width = width; break;
                             default: return false;
                         }
                         return true;
@@ -96,13 +98,14 @@ public static partial class CommandExecutor
             {
                 var size = Length();
                 return Apply(editor, $"SIZE {FormatMm(size)}",
-                    editor.Selection.Shapes.OfType<Text>().Cast<object>().Concat(editor.Selection.Labels).Concat(editor.Selection.Attributes),
-                    (at, r) => sheet.TextAt(at, r) ?? sheet.PlainShapeAt(at, r) as Text,
+                    editor.Selection.Shapes.Where(s => s is Text or Dimension).Concat(editor.Selection.Labels).Concat(editor.Selection.Attributes),
+                    (at, r) => sheet.TextAt(at, r) ?? (sheet.PlainShapeAt(at, r) is { } shape and (Text or Dimension) ? shape : null),
                     o =>
                     {
                         switch (o)
                         {
                             case Text t: t.Size = size; break;
+                            case Dimension d: d.TextSize = size; break;
                             case Label l: l.Size = size; break;
                             case PlacedAttribute a: a.Size = size; break;
                             default: return false;
@@ -190,6 +193,40 @@ public static partial class CommandExecutor
             case "PACKAGE":
             case "TECHNOLOGY":
                 return ChangePartDevice(editor, property, value is null ? null : ArgumentText(value));
+            case "DLINE":
+            {
+                // CHANGE DLINE width [extension width [extension length [gap]]].
+                var lengths = arguments.Skip(1).Select(a => a is NumberArgument { Value: >= 0 } n ? n.Value * unit
+                    : throw new CommandException("CHANGE DLINE wants the line width, then optionally the extension width, length and gap.")).ToList();
+                if (lengths.Count == 0)
+                    throw new CommandException("CHANGE DLINE wants the line width, then optionally the extension width, length and gap.");
+                var style = editor.DimensionStyle;
+                style.Width = lengths[0];
+                if (lengths.Count > 1) style.ExtWidth = lengths[1];
+                if (lengths.Count > 2) style.ExtLength = lengths[2];
+                if (lengths.Count > 3) style.ExtOffset = lengths[3];
+                var (w, ew, el, eo) = (style.Width, style.ExtWidth, style.ExtLength, style.ExtOffset);
+                return Apply(editor, "DLINE " + string.Join(" ", lengths.Select(FormatMm)), editor.Selection.Shapes.OfType<Dimension>(),
+                    (at, r) => sheet.PlainShapeAt(at, r) as Dimension,
+                    o => o is Dimension d && Set(() => (d.Width, d.ExtWidth, d.ExtLength, d.ExtOffset) = (w, ew, el, eo)));
+            }
+            case "DUNIT":
+            {
+                // CHANGE DUNIT unit [ON|OFF [precision]].
+                var words = arguments.Skip(1).Select(a => a is NumberArgument n ? n.Value.ToString(CultureInfo.InvariantCulture) : ArgumentText(a)).ToList();
+                var style = editor.DimensionStyle;
+                style.Unit = words.FirstOrDefault()?.ToLowerInvariant() switch
+                {
+                    "mm" or "mil" or "mic" => words[0].ToLowerInvariant(),
+                    "inch" or "in" => "inch",
+                    _ => throw new CommandException("CHANGE DUNIT wants MM, MIL, INCH or MIC, then optionally ON or OFF and the decimals."),
+                };
+                if (words.Count > 1) style.ShowUnit = words[1].ToUpperInvariant() is "ON" or "YES" or "1";
+                if (words.Count > 2 && int.TryParse(words[2], out var n)) style.Precision = Math.Clamp(n, 0, 6);
+                var (u, show, precision) = (style.Unit, style.ShowUnit, style.Precision);
+                return Apply(editor, $"DUNIT {u}", editor.Selection.Shapes.OfType<Dimension>(), (at, r) => sheet.PlainShapeAt(at, r) as Dimension,
+                    o => o is Dimension d && Set(() => (d.Unit, d.ShowUnit, d.Precision) = (u, show, precision)));
+            }
             default:
                 return null;
         }

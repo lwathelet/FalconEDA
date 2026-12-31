@@ -59,6 +59,14 @@ public sealed class BoardWindow : Window
     ];
     private static readonly Part[] WireIcon = [new("M3,20 L10,13 H21", null, "#868E96", 2.4)];
     private static readonly Part[] CircleIcon = [new("M3,12 A9,9 0 1 0 21,12 A9,9 0 1 0 3,12 Z", null, "#868E96", 2)];
+    // Two ticks with an arrowed line between them and a value mark above.
+    private static readonly Part[] DimensionIcon =
+    [
+        new("M3,8 V20 M21,8 V20", null, "#868E96", 1.6),
+        new("M4,15 H20", null, "#495057", 1.4),
+        new("M4,15 L8,12.5 L8,17.5 Z M20,15 L16,12.5 L16,17.5 Z", "#495057"),
+        new("M9,9 H15", null, "#1C7ED6", 2),
+    ];
     private static readonly Part[] RectIcon = [new("M4,6 H20 V18 H4 Z", "#CED4DA", "#868E96", 1.6)];
     private static readonly Part[] PolygonIcon = [new("M3,18 L6,5 L16,3 L21,12 L13,21 Z", "#E599F7", "#9C36B5", 1.6, "3,1.5")];
     private static readonly Part[] TextIcon = [new("M5,20 L12,4 L19,20 M8,14 H16", null, "#495057", 2.2)];
@@ -412,6 +420,7 @@ public sealed class BoardWindow : Window
             ("Circle", CircleIcon, "Draw a circle (CIRCLE)", "_Circle", _editor.StartCircle),
             ("Text", TextIcon, "Write a text on the chosen layer (TEXT)", "Te_xt", () => { _editor.TextSize = Parse(_size.Text, _editor.TextSize); _editor.StartText(); }),
             ("Hole", HoleIcon, "Place a hole, not plated, of the Drill box's size (HOLE)", "_Hole", _editor.StartHole),
+            ("Dimension", DimensionIcon, "Measure: click a line, arc, circle or hole, or the points; right-click changes the kind (DIMENSION)", "_Dimension", _editor.StartDimension),
             ("Group", GroupIcon, "Select what lies between two corners (GROUP); MOVE in it carries it all, DELETE removes its tracks and drawing", "_Group", _editor.StartGroup),
         };
         MenuItem ToolItem(string key) => tools.First(t => t.Key == key) is var t ? Item(t.Menu, t.Start) : null!;
@@ -470,7 +479,7 @@ public sealed class BoardWindow : Window
         menu.Items.Add(Top("_Draw",
             ToolItem("Route"), ToolItem("Via"), ToolItem("Meander"), ToolItem("Miter"), ToolItem("Optimize"),
             new Separator(),
-            ToolItem("Wire"), ToolItem("Polygon"), ToolItem("Rect"), ToolItem("Circle"), ToolItem("Text"), ToolItem("Hole")));
+            ToolItem("Wire"), ToolItem("Polygon"), ToolItem("Rect"), ToolItem("Circle"), ToolItem("Text"), ToolItem("Hole"), ToolItem("Dimension")));
         menu.Items.Add(Top("_Tools",
             Item("_Pour polygons (RATSNEST)", Pour),
             Item("_Remove the pour", Unpour),
@@ -972,6 +981,7 @@ public sealed class BoardWindow : Window
             BoardSplitTool => "Split",
             DrawLineTool => "Wire",
             CircleTool => "Circle",
+            DimensionTool => "Dimension",
             RectTool => "Rect",
             BoardPolygonTool => "Polygon",
             PlaceTextTool => "Text",

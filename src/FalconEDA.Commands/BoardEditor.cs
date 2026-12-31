@@ -306,6 +306,8 @@ public sealed partial class BoardEditor
                 return () => Board.Plain.Texts.Remove(text);
             case Hole hole:
                 return () => Board.Holes.Remove(hole);
+            case Dimension dimension:
+                return () => Board.Plain.Dimensions.Remove(dimension);
             case Polygon polygon:
                 return () =>
                 {
@@ -664,6 +666,30 @@ public sealed class BoardMoveTool : ITool
                 _what = "Circle";
                 Start(circle.Center);
                 return true;
+            case Dimension dimension:
+            {
+                // At one of its three points that point moves (as in Eagle); elsewhere all of it.
+                var grab = Math.Max(pickRadius * 2, dimension.TextSize / 2);
+                var near = dimension.Points.Select((q, i) => (Point: q, Index: i)).MinBy(x => x.Point.DistanceTo(p));
+                _what = "Dimension";
+                if (near.Point.DistanceTo(p) <= grab)
+                {
+                    _shift = near.Index switch
+                    {
+                        0 => d => dimension.From += d,
+                        1 => d => dimension.To += d,
+                        _ => d => dimension.At += d,
+                    };
+                    Start(near.Point);
+                }
+                else
+                {
+                    _shift = dimension.Move;
+                    _last = _editor.Snap(p);
+                    Begin();
+                }
+                return true;
+            }
             case Rectangle rectangle:
                 _shift = d =>
                 {

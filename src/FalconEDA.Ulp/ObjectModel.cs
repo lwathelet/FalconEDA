@@ -64,6 +64,29 @@ public static class UlpModel
 
     // ----- Shapes -----
 
+    /// <summary>A dimension, with the lines and texts it is drawn with as its wires() and texts().</summary>
+    public static UlpObject Dimension(Core.Dimension d, Transform? t = null)
+    {
+        var placed = d.Clone();
+        if (t is { } transform)
+            placed.Transform(transform.Apply);
+        var drawn = Core.Dimension.Drawn([placed], p => p, false);
+        return new UlpRecord("UL_DIMENSION", d)
+            .Member("x1", () => U(placed.From.X)).Member("y1", () => U(placed.From.Y))
+            .Member("x2", () => U(placed.To.X)).Member("y2", () => U(placed.To.Y))
+            .Member("x3", () => U(placed.At.X)).Member("y3", () => U(placed.At.Y))
+            .Member("layer", () => t is { Rotation.Mirror: true } ? Core.Board.Flip(d.Layer) : d.Layer)
+            .Member("dtype", () => (int)d.Type)
+            .Member("width", () => U(d.Width)).Member("extwidth", () => U(d.ExtWidth))
+            .Member("extlength", () => U(d.ExtLength)).Member("extoffset", () => U(d.ExtOffset))
+            .Member("size", () => U(d.TextSize)).Member("ratio", () => d.TextRatio)
+            .Member("unit", () => d.Unit switch { "mic" => 0, "mil" => 2, "inch" => 3, _ => 1 })
+            .Member("precision", () => d.Precision)
+            .Member("visible", () => d.ShowUnit ? 1 : 0)
+            .LoopMember("wires", () => drawn.Wires.Select(w => (object?)Wire(w)))
+            .LoopMember("texts", () => drawn.Texts.Select(x => (object?)Text(x)));
+    }
+
     public static UlpObject Wire(Wire w, Transform? t = null)
     {
         var from = t?.Apply(w.From) ?? w.From;
@@ -211,7 +234,7 @@ public static class UlpModel
     {
         foreach (var member in new[] { "wires", "circles", "rectangles", "polygons", "texts", "frames" })
             r.LoopMember(member, () => GraphicsLoop(g, member, t));
-        r.LoopMember("dimensions", () => []);
+        r.LoopMember("dimensions", () => g.Dimensions.Select(d => (object?)Dimension(d, t)));
         return r;
     }
 

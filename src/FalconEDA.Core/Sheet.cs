@@ -240,6 +240,7 @@ public sealed partial class Sheet
     {
         Variants = _owner.Variants.ToList(),
         CurrentVariant = _owner.CurrentVariant,
+        Dimensions = Plain.Dimensions.Select(d => d.Clone()).ToList(),
     };
 
     public void Restore(SheetSnapshot snapshot)
@@ -261,6 +262,11 @@ public sealed partial class Sheet
         Plain.Rectangles.AddRange(snapshot.Rectangles.Select(r => r.Clone()));
         Plain.Texts.Clear();
         Plain.Texts.AddRange(snapshot.Texts.Select(t => t.Clone()));
+        if (snapshot.Dimensions is { } dimensions)
+        {
+            Plain.Dimensions.Clear();
+            Plain.Dimensions.AddRange(dimensions.Select(d => d.Clone()));
+        }
         SymbolPins.Clear();
         SymbolPins.AddRange(snapshot.SymbolPins.Select(p => p.Clone()));
         Pads.Clear();
@@ -326,4 +332,6 @@ public sealed record SheetSnapshot(
     /// <summary>The assembly variants then, and the current one.</summary>
     public IReadOnlyList<string>? Variants { get; init; }
     public string? CurrentVariant { get; init; }
+
+    public IReadOnlyList<Dimension>? Dimensions { get; init; }
 }

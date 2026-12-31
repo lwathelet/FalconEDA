@@ -309,6 +309,8 @@ public sealed class SheetView
 
     private void AddGraphics(Graphics graphics, Transform transform, Func<string, string?> resolve)
     {
+        if (graphics.Dimensions.Count > 0)
+            AddGraphics(Dimension.Drawn(graphics.Dimensions, transform.Apply, transform.Rotation.Mirror), Transform.Identity, text => text);
         foreach (var w in graphics.Wires)
         {
             Wires.Add(new Wire

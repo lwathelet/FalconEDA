@@ -31,6 +31,10 @@ public sealed class Editor
     public EditorOptions Options { get; set; } = new();
     public int ActiveLayer { get; set; } = Sheet.NetLayer;
 
+    /// <summary>The kind of dimension DIMENSION draws next, and how new ones are drawn (CHANGE DLINE, DUNIT).</summary>
+    public DimensionType DimensionType { get; set; }
+    public Dimension DimensionStyle { get; } = new() { From = default, To = default, At = default };
+
     /// <summary>How NET and WIRE bend between clicks; the right mouse button steps through the bends.</summary>
     public WireBend Bend { get; set; } = WireBend.HorizontalThenVertical;
 

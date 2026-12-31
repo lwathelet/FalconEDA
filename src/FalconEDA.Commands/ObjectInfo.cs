@@ -176,6 +176,22 @@ public static partial class CommandExecutor
                     new("Corners", $"{PointText(rectangle.Min)} to {PointText(rectangle.Max)}"),
                     new("Layer", LayerText(rectangle.Layer), layers, v => { rectangle.Layer = LayerOf(v); Changed(); }),
                 ]);
+            case Dimension d:
+                return new ObjectInfo("Dimension",
+                [
+                    new("Measured", d.Label()),
+                    new("Type", Dimension.TypeName(d.Type), ["parallel", "horizontal", "vertical", "radius", "diameter", "angle", "leader"],
+                        v => { d.Type = Dimension.ParseType(v); d.Normalize(); Changed(); }),
+                    new("Unit", d.Unit, ["mm", "mil", "inch", "mic"], v => { d.Unit = v; Changed(); }),
+                    new("Precision", d.Precision.ToString(CultureInfo.InvariantCulture), null, v => { d.Precision = Math.Clamp(int.Parse(v, CultureInfo.InvariantCulture), 0, 6); Changed(); }),
+                    new("Show unit", d.ShowUnit ? "yes" : "no", ["yes", "no"], v => { d.ShowUnit = v == "yes"; Changed(); }),
+                    new("Text size (mm)", Mm(d.TextSize), null, v => { d.TextSize = ParseMm(v); Changed(); }),
+                    new("Width (mm)", Mm(d.Width), null, v => { d.Width = ParseMm(v); Changed(); }),
+                    new("Extension width (mm, 0 as the line)", Mm(d.ExtWidth), null, v => { d.ExtWidth = ParseMm(v); Changed(); }),
+                    new("Extension past the line (mm)", Mm(d.ExtLength), null, v => { d.ExtLength = ParseMm(v); Changed(); }),
+                    new("Gap at the points (mm)", Mm(d.ExtOffset), null, v => { d.ExtOffset = ParseMm(v); Changed(); }),
+                    new("Layer", LayerText(d.Layer), layers, v => { d.Layer = LayerOf(v); Changed(); }),
+                ]);
             case Polygon polygon:
                 return new ObjectInfo("Polygon",
                 [

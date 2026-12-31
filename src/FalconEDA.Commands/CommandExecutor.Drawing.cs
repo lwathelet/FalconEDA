@@ -34,6 +34,32 @@ public static partial class CommandExecutor
             (a, b) => new Graphics { Circles = { Make(a, b) } }, Commit));
     }
 
+    // DIMENSION [type] [three points], or with the mouse (a click on a line, arc, circle or hole measures it).
+    private static string DimensionCommand(Editor editor, Command command)
+    {
+        var points = new List<Point>();
+        foreach (var argument in command.Arguments)
+        {
+            switch (argument)
+            {
+                case CoordinateArgument c:
+                    points.Add(ToMm(editor, c.Value));
+                    break;
+                case WordArgument w when Enum.TryParse<DimensionType>(w.Value, ignoreCase: true, out var type):
+                    editor.DimensionType = type;
+                    break;
+                default:
+                    throw new CommandException("DIMENSION takes PARALLEL, HORIZONTAL, VERTICAL, RADIUS, DIAMETER, ANGLE or LEADER and points.");
+            }
+        }
+        editor.DimensionStyle.Unit = editor.Grid.Unit switch { Unit.Mil => "mil", Unit.Inch => "inch", Unit.Mic => "mic", _ => "mm" };
+        var tool = new DimensionTool(new SheetDimensionHost(editor));
+        StartTool(editor, tool);
+        foreach (var p in points)
+            tool.Click(p, editor.Grid.Size * editor.Grid.Unit.ToMm() / 2, 1);
+        return points.Count > 0 && points.Count % 3 == 0 ? "" : tool.Prompt;
+    }
+
     // RECT (corner) (opposite corner), or with the mouse.
     private static string RectCommand(Editor editor, Command command)
     {

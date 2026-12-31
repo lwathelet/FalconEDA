@@ -201,4 +201,5 @@ public sealed class Graphics
     public List<Rectangle> Rectangles { get; } = new();
     public List<Text> Texts { get; } = new();
     public List<Frame> Frames { get; } = new();
+    public List<Dimension> Dimensions { get; } = new();
 }

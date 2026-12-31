@@ -115,6 +115,7 @@ public sealed class Package
         drawing.Polygons.AddRange(graphics.Polygons);
         drawing.Rectangles.AddRange(graphics.Rectangles);
         drawing.Texts.AddRange(graphics.Texts);
+        drawing.Dimensions.AddRange(graphics.Dimensions);
 
         foreach (var smd in smds)
         {

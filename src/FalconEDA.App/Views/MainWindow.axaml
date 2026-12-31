@@ -107,6 +107,7 @@
                 <MenuItem Header="_Circle" Command="{Binding RunTextCommand}" CommandParameter="CIRCLE" />
                 <MenuItem Header="_Rectangle" Command="{Binding RunTextCommand}" CommandParameter="RECT" />
                 <MenuItem Header="_Polygon" Command="{Binding RunTextCommand}" CommandParameter="POLYGON" />
+                <MenuItem Header="_Dimension" Command="{Binding RunTextCommand}" CommandParameter="DIMENSION" />
             </MenuItem>
             <MenuItem Header="_Tools">
                 <MenuItem Header="_ERC (electrical rule check)" Command="{Binding RunTextCommand}" CommandParameter="ERC" />
@@ -487,6 +488,14 @@
                 <Button Classes="palette" ToolTip.Tip="Rectangle: two corners (RECT)" Command="{Binding RunTextCommand}" CommandParameter="RECT">
                     <Canvas Width="24" Height="24">
                         <Path Data="M4,6 H20 V18 H4 Z" Fill="#DDE7F3" Stroke="#2B6CB0" StrokeThickness="1.6" />
+                    </Canvas>
+                </Button>
+                <Button Classes="palette" ToolTip.Tip="Dimension: click a line, arc, circle or hole, or the points; right-click changes the kind (DIMENSION)" Command="{Binding RunTextCommand}" CommandParameter="DIMENSION">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M3,8 V20 M21,8 V20" Stroke="#868E96" StrokeThickness="1.6" />
+                        <Path Data="M4,15 H20" Stroke="#495057" StrokeThickness="1.4" />
+                        <Path Data="M4,15 L8,12.5 L8,17.5 Z M20,15 L16,12.5 L16,17.5 Z" Fill="#495057" />
+                        <Path Data="M9,9 H15" Stroke="#1C7ED6" StrokeThickness="2" />
                     </Canvas>
                 </Button>
 
