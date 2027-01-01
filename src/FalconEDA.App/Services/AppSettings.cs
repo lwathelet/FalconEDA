@@ -84,6 +84,18 @@ public sealed class AppSettings
     private const int MaxRecentFiles = 10;
 
     /// <summary>Puts <paramref name="path"/> first in the recent files and saves the settings.</summary>
+    /// <summary>The parts last chosen in the ADD window, newest first, as ADD names (device@library).</summary>
+    public List<string> RecentParts { get; set; } = new();
+
+    public void AddRecentPart(string name)
+    {
+        RecentParts.RemoveAll(p => string.Equals(p, name, StringComparison.OrdinalIgnoreCase));
+        RecentParts.Insert(0, name);
+        if (RecentParts.Count > 20)
+            RecentParts.RemoveRange(20, RecentParts.Count - 20);
+        TrySave();
+    }
+
     public void AddRecent(string path)
     {
         var full = Path.GetFullPath(path);

@@ -796,8 +796,10 @@ public partial class MainWindow : Window
     {
         if (ViewModel is not { } vm)
             return;
-        var dialog = new AddPartDialog(vm.Libraries, filter);
+        var dialog = new AddPartDialog(vm.Libraries, filter, vm.Settings.RecentParts);
         var choice = await dialog.ShowDialog<string?>(this);
+        if (choice is not null)
+            vm.Settings.AddRecentPart(choice);
         if (dialog.EditRequest is { } edit)
         {
             OpenLibraryElement(edit.Path, FalconEDA.IO.LibraryKind.DeviceSet, edit.DeviceSet, edit.Library);

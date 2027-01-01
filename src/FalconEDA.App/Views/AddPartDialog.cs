@@ -37,9 +37,12 @@ public sealed class AddPartDialog : Window
     private readonly TextBlock _details = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly DispatcherTimer _searchDelay = new() { Interval = TimeSpan.FromMilliseconds(200) };
 
-    public AddPartDialog(LibraryCatalog catalog, string? filter)
+    private readonly IReadOnlyList<string> _recent;
+
+    public AddPartDialog(LibraryCatalog catalog, string? filter, IReadOnlyList<string>? recent = null)
     {
         _catalog = catalog;
+        _recent = recent ?? [];
         Title = "ADD";
         Width = 1100;
         Height = 600;
@@ -181,14 +184,29 @@ public sealed class AddPartDialog : Window
         // With a search the tree opens up to the devices found (unless there are very many); without, only libraries show.
         var open = searching && found.Count <= MaxResults;
         var libraries = LibraryNode.Tree(found, open);
+        // Without a search, the parts used last come first, ready to pick.
+        if (!searching && RecentNode() is { } recent)
+            libraries.Insert(0, recent);
         _leaves = libraries.SelectMany(LibraryNode.Leaves).ToList();
         _results.ItemsSource = libraries;
         var libraryCount = libraries.Count;
         _count.Text = searching
             ? $"{found.Count} device(s) in {libraryCount} of {_catalog.Index.Paths.Count} libraries" + (open ? "" : "; type more to open them")
             : $"{_catalog.Index.Paths.Count} libraries";
-        if (open && _leaves.Count > 0)
+        if ((open || !searching) && _leaves.Count > 0)
             Select(_leaves[0]);
+    }
+
+    private LibraryNode? RecentNode()
+    {
+        var byName = _catalog.Index.Entries
+            .GroupBy(e => e.AddName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var node = new LibraryNode { Name = "Recently used", IsExpanded = true };
+        foreach (var name in _recent)
+            if (byName.TryGetValue(name, out var entry))
+                node.Children.Add(new LibraryNode { Name = entry.AddName, Description = entry.Description, Entry = entry });
+        return node.Children.Count > 0 ? node : null;
     }
 
     private List<LibraryNode> _leaves = [];
