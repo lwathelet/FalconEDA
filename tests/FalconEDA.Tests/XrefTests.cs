@@ -82,6 +82,38 @@ public class XrefTests
     }
 
     [Fact]
+    public void An_xref_label_follows_its_net_to_another_sheet_and_cell_without_being_touched()
+    {
+        var schematic = new Schematic();
+        for (var s = 0; s < 3; s++)
+            schematic.AddSheet().Plain.Frames.Add(new Frame { Min = new Point(0, 0), Max = new Point(260, 180), Columns = 6, Rows = 4, Layer = 94 });
+        Net Add(int sheet, Point from)
+        {
+            var net = new Net { Name = "CLK" };
+            net.Wires.Add(new Wire { From = from, To = from + new Point(10, 0), Width = 0.1524, Layer = 91 });
+            schematic.Sheets[sheet].Nets.Add(net);
+            return net;
+        }
+        var here = Add(0, new Point(20, 90));
+        here.Labels.Add(new Label { Position = new Point(30, 90), Xref = true, Layer = 95 });
+        var there = Add(1, new Point(10, 170));
+        string Shown() => SheetView.Build(schematic, 0).Texts.Single(t => t.Value.StartsWith("CLK")).Value;
+
+        Assert.Equal("CLK/2.1A", Shown());
+        // The net moves elsewhere on its sheet: the label names the new cell.
+        foreach (var wire in there.Wires)
+            (wire.From, wire.To) = (wire.From + new Point(230, -160), wire.To + new Point(230, -160));
+        Assert.Equal("CLK/2.6D", Shown());
+        // It moves to the third sheet: the label names that sheet.
+        schematic.Sheets[1].Nets.Remove(there);
+        Add(2, new Point(100, 100));
+        Assert.Equal("CLK/3.3B", Shown());
+        // It is on no other sheet any more: only the name.
+        schematic.Sheets[2].Nets.Clear();
+        Assert.Equal("CLK", Shown());
+    }
+
+    [Fact]
     public void The_frame_cell_is_column_then_row_from_the_top()
     {
         var schematic = new Schematic();
