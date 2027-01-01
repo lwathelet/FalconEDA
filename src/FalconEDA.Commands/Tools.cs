@@ -96,7 +96,7 @@ public sealed class PolylineTool : ITool
 
     public void RightClick(Point p)
     {
-        _editor.Bend = WireRouting.Next(_editor.Bend);
+        _editor.Bend = WireRouting.Flip(_editor.Bend);
         _editor.NotifyChanged();
     }
 

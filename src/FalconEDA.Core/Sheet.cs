@@ -122,16 +122,12 @@ public sealed partial class Sheet
         if (points.Count < 2)
             throw new ArgumentException("A wire needs at least two points.", nameof(points));
         // Eagle rejects a file with plain wires on the Nets or Busses layer; those layers belong to nets and busses.
-        if (layer is NetLayer or BusLayer)
-            throw new ArgumentException($"Layer {layer} is only for nets and busses.", nameof(layer));
         AddWire(Segments(points, width, layer).ToList());
     }
 
-    /// <summary>Adds plain wires (straight pieces and arcs) that are not on a net.</summary>
+    /// <summary>Adds plain wires (straight pieces and arcs) that are not on a net, on any layer (Nets too).</summary>
     public void AddWire(IReadOnlyList<Wire> wires)
     {
-        if (wires.Any(w => w.Layer is NetLayer or BusLayer))
-            throw new ArgumentException("Layers 91 and 92 are only for nets and busses.", nameof(wires));
         Wires.AddRange(wires);
         Modified = true;
     }

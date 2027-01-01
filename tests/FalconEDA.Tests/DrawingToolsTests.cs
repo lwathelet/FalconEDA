@@ -63,18 +63,34 @@ public class DrawingToolsTests
     public void Split_bends_a_wire_at_the_click_and_the_corner_follows_the_mouse()
     {
         Run("NET (0 -20) (20 -20);");
+        _editor.Bend = WireBend.Direct;
         Run("SPLIT;");
 
         _editor.Tool!.Click(new Point(10, -20), 0.5, 1);
-        var move = Assert.IsType<MoveTool>(_editor.Tool);
-        move.Move(new Point(10, -15));
-        move.Click(new Point(10, -15), 0.5, 1);
+        _editor.Tool!.Move(new Point(10, -15));
+        _editor.Tool!.Click(new Point(10, -15), 0.5, 1);
 
         var net = Assert.Single(_editor.Sheet.Nets, n => n.Wires.Any(w => w.From == new Point(0, -20)));
         Assert.Equal(2, net.Wires.Count);
         Assert.Contains(net.Wires, w => w.To == new Point(10, -15));
         Assert.Contains(net.Wires, w => w.From == new Point(10, -15) && w.To == new Point(20, -20));
         Assert.IsType<SplitTool>(_editor.Tool);
+    }
+
+    [Fact]
+    public void Split_bends_both_halves_the_way_wires_bend()
+    {
+        Run("NET (0 0) (20 0);");
+        _editor.Bend = WireBend.HorizontalThenVertical;
+        Run("SPLIT;");
+        _editor.Tool!.Click(new Point(10, 0), 0.5, 1);
+        _editor.Tool!.Move(new Point(15, 10));
+        _editor.Tool!.Click(new Point(15, 10), 0.5, 1);
+
+        var net = _editor.Sheet.Nets.Single(n => n.Name == "N$1");
+        Assert.All(net.Wires, w => Assert.True(w.From.X == w.To.X || w.From.Y == w.To.Y));
+        Assert.Contains(net.Wires, w => w.To == new Point(15, 10));
+        Assert.Contains(net.Wires, w => w.To == new Point(20, 0));
     }
 
     [Fact]

@@ -279,8 +279,8 @@ public static partial class CommandExecutor
             }
         }
 
-        // Nets and Busses are reserved for NET and BUS, so a plain wire goes to Symbols instead.
-        var layer = editor.ActiveLayer is Sheet.NetLayer or Sheet.BusLayer ? Sheet.SymbolLayer : editor.ActiveLayer;
+        // A plain line on the layer chosen, Nets and Busses included (it is drawn there, not connected).
+        var layer = editor.ActiveLayer;
         void CommitPoints(IReadOnlyList<Point> p)
         {
             editor.Checkpoint();

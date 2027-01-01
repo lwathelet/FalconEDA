@@ -313,6 +313,18 @@
                 <TextBlock Text="Font:" VerticalAlignment="Center" Margin="6,0,0,0" />
                 <ComboBox ItemsSource="{Binding LabelFonts}" SelectedItem="{Binding LabelFont}" MinWidth="120" VerticalAlignment="Center" />
             </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowTextOptions}">
+                <TextBlock Text="Size:" VerticalAlignment="Center" />
+                <TextBox Text="{Binding TextSizeText}" Width="70" VerticalAlignment="Center" ToolTip.Tip="Text height in the grid unit" />
+                <TextBlock Text="Ratio:" VerticalAlignment="Center" Margin="6,0,0,0" />
+                <ComboBox ItemsSource="{Binding LabelRatios}" SelectedItem="{Binding TextRatio}" VerticalAlignment="Center" ToolTip.Tip="Stroke width of the vector font, in % of the size" />
+                <TextBlock Text="Font:" VerticalAlignment="Center" Margin="6,0,0,0" />
+                <ComboBox ItemsSource="{Binding LabelFonts}" SelectedItem="{Binding TextFont}" MinWidth="120" VerticalAlignment="Center" />
+                <TextBlock Text="Align:" VerticalAlignment="Center" Margin="6,0,0,0" />
+                <ComboBox ItemsSource="{Binding TextAligns}" SelectedItem="{Binding TextAlign}" MinWidth="130" VerticalAlignment="Center" ToolTip.Tip="Which point of the text sits on the mouse" />
+                <TextBlock Text="Line distance:" VerticalAlignment="Center" Margin="6,0,0,0" />
+                <ComboBox ItemsSource="{Binding TextLineDistances}" SelectedItem="{Binding TextLineDistance}" VerticalAlignment="Center" ToolTip.Tip="Space between the lines, in % of the size" />
+            </StackPanel>
         </StackPanel>
 
         <!-- Status bar -->

@@ -343,6 +343,7 @@ public static class EagleSchematicReader
                 Align = Align.Parse((string?)t.Attribute("align")),
                 Font = Str(t, "font", "proportional"),
                 Ratio = Int(t, "ratio", 8),
+                LineDistance = Int(t, "distance", 50),
                 Source = t,
             });
         }

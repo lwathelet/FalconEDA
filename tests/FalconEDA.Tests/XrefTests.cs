@@ -7,6 +7,18 @@ namespace FalconEDA.Tests;
 public class XrefTests
 {
     [Fact]
+    public void A_label_points_out_of_the_wire_end_it_is_picked_near()
+    {
+        var net = new Net { Name = "RF_CS" };
+        net.Wires.Add(new Wire { From = new Point(0, 0), To = new Point(10, 0), Width = 0.1524, Layer = 91 });
+        net.Wires.Add(new Wire { From = new Point(20, 0), To = new Point(20, 10), Width = 0.1524, Layer = 91 });
+        Assert.Equal(0, FalconEDA.Commands.LabelTool.AwayFromWireEnd(net, new Point(9, 0)));
+        Assert.Equal(180, FalconEDA.Commands.LabelTool.AwayFromWireEnd(net, new Point(1, 0)));
+        Assert.Equal(90, FalconEDA.Commands.LabelTool.AwayFromWireEnd(net, new Point(20, 9)));
+        Assert.Equal(270, FalconEDA.Commands.LabelTool.AwayFromWireEnd(net, new Point(20, 1)));
+    }
+
+    [Fact]
     public void An_xref_label_names_the_next_sheet_of_its_net_the_way_it_points()
     {
         var schematic = EagleSchematicReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(EagleSchematicReaderTests.Sample)));

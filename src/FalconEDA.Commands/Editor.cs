@@ -52,6 +52,9 @@ public sealed class Editor
     /// <summary>How LABEL places its labels: plain or cross-reference, direction, size, ratio and font.</summary>
     public LabelStyle LabelStyle { get; } = new();
 
+    /// <summary>How TEXT makes its texts: size, ratio, font, alignment and line distance (the toolbar sets them).</summary>
+    public TextStyle TextStyle { get; } = new();
+
     /// <summary>Ctrl is held at the mouse: MOVE puts what it carries with its origin on the grid.</summary>
     public bool ControlHeld { get; set; }
 

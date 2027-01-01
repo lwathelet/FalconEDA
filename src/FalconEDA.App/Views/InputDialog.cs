@@ -15,7 +15,7 @@ public sealed record InputResult(string Text, int Choice);
 /// </summary>
 public sealed class InputDialog : Window
 {
-    public InputDialog(string title, string prompt, string text, IReadOnlyList<string>? choices = null)
+    public InputDialog(string title, string prompt, string text, IReadOnlyList<string>? choices = null, bool multiLine = false)
     {
         Title = title;
         Width = 420;
@@ -24,6 +24,25 @@ public sealed class InputDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
         var input = new TextBox { Text = text };
+        if (multiLine)
+        {
+            // Several lines: Enter is OK, Shift+Enter starts a new line.
+            input.Height = 160;
+            input.VerticalContentAlignment = VerticalAlignment.Top;
+            input.AddHandler(KeyDownEvent, (_, e) =>
+            {
+                if (e.Key != Avalonia.Input.Key.Enter || (e.KeyModifiers & Avalonia.Input.KeyModifiers.Shift) == 0)
+                    return;
+                var caret = input.CaretIndex;
+                var current = input.Text ?? "";
+                var (start, end) = (System.Math.Min(input.SelectionStart, input.SelectionEnd), System.Math.Max(input.SelectionStart, input.SelectionEnd));
+                if (end > start)
+                    (current, caret) = (current.Remove(start, end - start), start);
+                input.Text = current.Insert(caret, "\n");
+                input.CaretIndex = caret + 1;
+                e.Handled = true;
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        }
         var options = (choices ?? []).Select((c, i) => new RadioButton { Content = c, GroupName = "choice", IsChecked = i == 0 }).ToList();
 
         var ok = new Button { Content = "OK", MinWidth = 90, IsDefault = true };
@@ -38,6 +57,8 @@ public sealed class InputDialog : Window
         var root = new StackPanel { Margin = new Thickness(16), Spacing = 10 };
         root.Children.Add(new TextBlock { Text = prompt });
         root.Children.Add(input);
+        if (multiLine)
+            root.Children.Add(new TextBlock { Text = "Shift+Enter starts a new line.", FontSize = 11, Foreground = Avalonia.Media.Brushes.Gray });
         if (options.Count > 0)
         {
             var group = new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };

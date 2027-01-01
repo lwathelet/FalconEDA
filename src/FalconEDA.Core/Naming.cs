@@ -183,6 +183,7 @@ public sealed partial class Sheet
     }
 
     /// <summary>The label or smashed text (name, value...) under <paramref name="p"/>.</summary>
+    /// <summary>The text under the point; a label is also found at its own point (an xref flag's tip).</summary>
     public object? TextAt(Point p, double radius) =>
-        SheetView.Build(_owner, _owner.Sheets.IndexOf(this)).TextOwnerAt(p, radius);
+        SheetView.Build(_owner, _owner.Sheets.IndexOf(this)).TextOwnerAt(p, radius) ?? LabelAt(p, radius);
 }

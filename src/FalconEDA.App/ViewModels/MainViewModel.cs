@@ -126,6 +126,38 @@ public partial class MainViewModel : ViewModelBase
             LabelSizeText = (style.Size / unit).ToString("0.####", CultureInfo.InvariantCulture);
     }
 
+    // While TEXT runs: size, ratio, font, alignment and the distance between lines.
+    [ObservableProperty] private bool _showTextOptions;
+    [ObservableProperty] private string _textSizeText = "0.07";
+    [ObservableProperty] private int _textRatio = 8;
+    [ObservableProperty] private string _textFont = "proportional";
+    [ObservableProperty] private string _textAlign = "bottom-left";
+    [ObservableProperty] private int _textLineDistance = 50;
+
+    public IReadOnlyList<string> TextAligns { get; } = CommandExecutor.AlignNames;
+    public IReadOnlyList<int> TextLineDistances { get; } = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200];
+
+    partial void OnTextSizeTextChanged(string value)
+    {
+        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var size) && size > 0)
+            Editor.TextStyle.Size = size * Editor.Grid.Unit.ToMm();
+    }
+
+    partial void OnTextRatioChanged(int value) => Editor.TextStyle.Ratio = value;
+    partial void OnTextFontChanged(string value) => Editor.TextStyle.Font = value;
+    partial void OnTextAlignChanged(string value) => Editor.TextStyle.Align = Align.Parse(value);
+    partial void OnTextLineDistanceChanged(int value) => Editor.TextStyle.LineDistance = value;
+
+    private void ShowTextStyle()
+    {
+        ShowTextOptions = Editor.Tool is TextTool;
+        var unit = Editor.Grid.Unit.ToMm();
+        var size = Editor.TextStyle.Size;
+        if (!ShowTextOptions || double.TryParse(TextSizeText, NumberStyles.Float, CultureInfo.InvariantCulture, out var typed)
+            && Math.Abs(typed * unit - size) > 1e-6)
+            TextSizeText = (size / unit).ToString("0.####", CultureInfo.InvariantCulture);
+    }
+
     [ObservableProperty]
     private bool _showNetClass;
 
@@ -503,8 +535,9 @@ public partial class MainViewModel : ViewModelBase
         else if (_lastTool is not null)
             Status = "";
         _lastTool = Editor.Tool;
-        ShowWireOptions = Editor.Tool is PolylineTool;
+        ShowWireOptions = Editor.Tool is PolylineTool or SplitTool;
         ShowLabelStyle();
+        ShowTextStyle();
         ShowNetClass = Editor.Tool is PolylineTool { IsNet: true };
         // LAYER and CLASS change the lists and the choices; the toolbar follows.
         var layers = DrawingLayers();

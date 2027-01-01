@@ -5,8 +5,8 @@ namespace FalconEDA.Commands;
 public static partial class CommandExecutor
 {
     /// <summary>The layer for plain drawing: the active layer, but Nets and Busses belong to NET and BUS, so Symbols then.</summary>
-    private static int DrawingLayer(Editor editor) =>
-        editor.ActiveLayer is Sheet.NetLayer or Sheet.BusLayer ? Sheet.SymbolLayer : editor.ActiveLayer;
+    // Shapes and texts go on the layer chosen in the toolbar, whichever it is (a circle on Nets stays a plain circle).
+    private static int DrawingLayer(Editor editor) => editor.ActiveLayer;
 
     private static List<Point> Coordinates(Editor editor, Command command, string name) =>
         command.Arguments.Select(a => a is CoordinateArgument c ? ToMm(editor, c.Value) : throw Unexpected(name, a)).ToList();
@@ -128,6 +128,9 @@ public static partial class CommandExecutor
     }
 
     // TEXT 'some text': the text follows the mouse and each click places a copy; without the text, the app asks for it.
+    /// <summary>TEXT with the text already known (it may have several lines): the text follows the mouse to be placed.</summary>
+    public static void PlaceText(Editor editor, string value) => TextCommand(editor, new Command("TEXT", [new TextArgument(value)]));
+
     private static string TextCommand(Editor editor, Command command)
     {
         var value = command.Arguments switch
@@ -461,6 +464,16 @@ public sealed class ArcTool(Editor editor, int layer, Action<Wire> commit) : ITo
 }
 
 /// <summary>TEXT: the text follows the mouse; a click places it, the right button turns it a quarter.</summary>
+/// <summary>The style TEXT gives new texts.</summary>
+public sealed class TextStyle
+{
+    public double Size { get; set; } = 1.778;
+    public int Ratio { get; set; } = 8;
+    public string Font { get; set; } = "proportional";
+    public Align Align { get; set; } = Align.BottomLeft;
+    public int LineDistance { get; set; } = 50;
+}
+
 public sealed class TextTool(Editor editor, string value, int layer) : ITool
 {
     private Point _cursor;
@@ -471,7 +484,12 @@ public sealed class TextTool(Editor editor, string value, int layer) : ITool
     public IReadOnlyList<Wire> Preview => Array.Empty<Wire>();
     public Graphics? PreviewShapes => new() { Texts = { Make(_cursor) } };
 
-    private Text Make(Point p) => new() { Value = value, Position = p, Layer = layer, Rotation = _rotation };
+    private Text Make(Point p)
+    {
+        var style = editor.TextStyle;
+        return new() { Value = value, Position = p, Layer = layer, Rotation = _rotation, Size = style.Size, Ratio = style.Ratio,
+            Font = style.Font, Align = style.Align, LineDistance = style.LineDistance };
+    }
 
     public void Click(Point p, double pickRadius, int clickCount)
     {
@@ -493,30 +511,80 @@ public sealed class TextTool(Editor editor, string value, int layer) : ITool
     public void Cancel() => editor.SetTool(null);
 }
 
-/// <summary>SPLIT: a click on a wire cuts it there and the new corner follows the mouse until the next click.</summary>
+/// <summary>
+/// SPLIT: a click on a wire picks the point where it bends; the new corner then follows the mouse, and both halves
+/// run from their fixed ends to it in the wire bend style (right-click changes the style). The next click places it.
+/// </summary>
 public sealed class SplitTool(Editor editor) : ITool
 {
-    public string Prompt => "SPLIT: left-click a wire where it should bend, then click where the corner goes. Esc ends.";
+    private Wire? _wire;
+    private Point _cursor;
+
+    public string Prompt => _wire is null
+        ? "SPLIT: left-click a wire where it should bend. Esc ends."
+        : "SPLIT: left-click where the corner goes, right-click flips the bend. Esc cancels.";
     public bool SnapToGrid => true;
-    public IReadOnlyList<Wire> Preview => Array.Empty<Wire>();
+
+    public IReadOnlyList<Wire> Preview => _wire is null ? Array.Empty<Wire>() : Pieces(_wire, _cursor);
 
     public void Click(Point p, double pickRadius, int clickCount)
     {
-        if (editor.Sheet.FindNearest(p, Math.Max(pickRadius, editor.Grid.SizeMm / 2)) is not { } wire
-            || GeometryMath.SamePoint(wire.From, p) || GeometryMath.SamePoint(wire.To, p))
+        if (_wire is null)
+        {
+            if (editor.Sheet.FindNearest(p, Math.Max(pickRadius, editor.Grid.SizeMm / 2)) is not { } wire
+                || GeometryMath.SamePoint(wire.From, p) || GeometryMath.SamePoint(wire.To, p))
+                return;
+            (_wire, _cursor) = (wire, p);
+            editor.NotifyChanged();
             return;
+        }
 
+        var pieces = Pieces(_wire, p);
+        if (pieces.Count == 0)
+            return;
         editor.Checkpoint();
-        var second = editor.Sheet.SplitWire(wire, p);
-        var corner = new Selection();
-        corner.WireEnds.Add((wire, true));
-        corner.WireEnds.Add((second, false));
-        editor.SetTool(new MoveTool(editor, corner, p, checkpoint: false) { Done = () => editor.SetTool(new SplitTool(editor)) });
+        // The wire keeps the first piece (and its place in the file); the others follow it.
+        var rest = pieces.Skip(1).ToList();
+        var last = _wire;
+        (_wire.From, _wire.To, _wire.Curve) = (pieces[0].From, pieces[0].To, pieces[0].Curve);
+        foreach (var piece in rest)
+        {
+            var next = editor.Sheet.SplitWire(last, last.To);
+            (next.From, next.To, next.Curve) = (piece.From, piece.To, piece.Curve);
+            last = next;
+        }
+        editor.Sheet.Modified = true;
+        editor.JoinWires();
+        _wire = null;
+        editor.NotifyChanged();
     }
 
-    public void Move(Point p) { }
+    /// <summary>The wire as it will be: from its start to the corner, then from the corner to its end.</summary>
+    private List<Wire> Pieces(Wire wire, Point corner) =>
+        WireRouting.Route(wire.From, corner, editor.Bend, editor.MiterRadius, editor.Miter)
+            .Concat(WireRouting.Route(corner, wire.To, editor.Bend, editor.MiterRadius, editor.Miter))
+            .Where(piece => !GeometryMath.SamePoint(piece.From, piece.To))
+            .Select(piece => new Wire { From = piece.From, To = piece.To, Curve = piece.Curve, Width = wire.Width, Layer = wire.Layer, Style = wire.Style })
+            .ToList();
 
-    public void Cancel() => editor.SetTool(null);
+    public void Move(Point p) => _cursor = p;
+
+    public void RightClick(Point p)
+    {
+        editor.Bend = WireRouting.Flip(editor.Bend);
+        editor.NotifyChanged();
+    }
+
+    public void Cancel()
+    {
+        if (_wire is null)
+        {
+            editor.SetTool(null);
+            return;
+        }
+        _wire = null;
+        editor.NotifyChanged();
+    }
 }
 
 /// <summary>PAINT: the first click picks the object whose style is copied, each next click gives it to another.</summary>

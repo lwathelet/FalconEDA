@@ -816,6 +816,7 @@ public static class EagleSchematicWriter
         t.Align == Align.BottomLeft ? null : new XAttribute("align", AlignName(t.Align)),
         t.Font == "proportional" ? null : new XAttribute("font", t.Font),
         t.Ratio == 8 ? null : new XAttribute("ratio", t.Ratio),
+        t.LineDistance == 50 ? null : new XAttribute("distance", t.LineDistance),
         t.Value);
 
     /// <summary>Sets font and ratio when they differ from what the element means now (absent: proportional, 8).</summary>

@@ -381,7 +381,7 @@ public sealed class LabelTool(Editor editor) : ITool
                 // The flag the label will have, as wide as its text will be.
                 var (text, _) = editor.Schematic.XrefText(_net.Name, editor.SheetIndex, Style.Angle);
                 var (half, length) = (Size * 0.8, Math.Max(1, text.Length) * Size * 0.68 + Size * 0.6);
-                corners = new[] { new Point(0, half), new Point(length, half), new Point(length + half, 0), new Point(length, -half), new Point(0, -half) }
+                corners = new[] { new Point(0, 0), new Point(half, half), new Point(length + half, half), new Point(length + half, -half), new Point(half, -half) }
                     .Select(transform.Apply).ToList();
             }
             else
@@ -399,6 +399,8 @@ public sealed class LabelTool(Editor editor) : ITool
         {
             _net = editor.Sheet.NetAt(p, Math.Max(pickRadius, editor.Grid.SizeMm / 2));
             _cursor = p;
+            if (_net is not null && AwayFromWireEnd(_net, p) is { } angle)
+                Style.Angle = angle;
             editor.NotifyChanged();
             return;
         }
@@ -410,6 +412,26 @@ public sealed class LabelTool(Editor editor) : ITool
     }
 
     public void Move(Point p) => _cursor = p;
+
+    /// <summary>
+    /// The angle that points the label out of the clicked wire's nearer end: a wire whose free end is on
+    /// the right gets R0, on the left R180, at the top R90 and at the bottom R270. Null for a slanted wire.
+    /// </summary>
+    public static int? AwayFromWireEnd(Net net, Point p)
+    {
+        var wire = net.Wires.MinBy(w => w.DistanceTo(p));
+        if (wire is null)
+            return null;
+        var (end, other) = Distance(wire.From, p) <= Distance(wire.To, p) ? (wire.From, wire.To) : (wire.To, wire.From);
+        double dx = end.X - other.X, dy = end.Y - other.Y;
+        if (Math.Abs(dy) < 1e-6 && Math.Abs(dx) > 1e-6)
+            return dx > 0 ? 0 : 180;
+        if (Math.Abs(dx) < 1e-6 && Math.Abs(dy) > 1e-6)
+            return dy > 0 ? 90 : 270;
+        return null;
+
+        static double Distance(Point a, Point b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+    }
 
     public void RightClick(Point p)
     {

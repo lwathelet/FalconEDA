@@ -136,6 +136,9 @@ public sealed class Text
     /// <summary>Stroke width of the vector font, in % of the size (Eagle's ratio, 8 when not given).</summary>
     public int Ratio { get; set; } = 8;
 
+    /// <summary>Space between the lines of a text of several lines, in % of the size (50 when not given).</summary>
+    public int LineDistance { get; set; } = 50;
+
     /// <summary>What this text was read from (the file's XML), so it is written back unchanged.</summary>
     public object? Source { get; set; }
 

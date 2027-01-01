@@ -93,5 +93,15 @@ public static class WireRouting
     }
 
     /// <summary>The next bend for the right mouse button, as Eagle cycles through them.</summary>
+    /// <summary>The same bend the other way round (what a right-click does while drawing): the corner on the other side.</summary>
+    public static WireBend Flip(WireBend bend) => bend switch
+    {
+        WireBend.HorizontalThenVertical => WireBend.VerticalThenHorizontal,
+        WireBend.VerticalThenHorizontal => WireBend.HorizontalThenVertical,
+        WireBend.StraightThen45 => WireBend.Diagonal45ThenStraight,
+        WireBend.Diagonal45ThenStraight => WireBend.StraightThen45,
+        _ => bend,
+    };
+
     public static WireBend Next(WireBend bend) => bend == WireBend.QuarterCircle ? WireBend.HorizontalThenVertical : bend + 1;
 }

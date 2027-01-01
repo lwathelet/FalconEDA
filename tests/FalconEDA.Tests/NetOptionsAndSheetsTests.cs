@@ -97,13 +97,14 @@ public class NetOptionsAndSheetsTests
     }
 
     [Fact]
-    public void Right_click_steps_to_the_next_bend()
+    public void Right_click_puts_the_corner_the_other_way_round()
     {
-        Run("SET WIRE_BEND 5;");
+        Run("SET WIRE_BEND 0;");
         Run("NET;");
 
         _editor.Tool!.RightClick(new Point(0, 0));
-
+        Assert.Equal(WireBend.VerticalThenHorizontal, _editor.Bend);
+        _editor.Tool!.RightClick(new Point(0, 0));
         Assert.Equal(WireBend.HorizontalThenVertical, _editor.Bend);
     }
 

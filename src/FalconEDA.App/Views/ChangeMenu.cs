@@ -61,6 +61,8 @@ public static class ChangeMenu
         yield return Branch("Font", Words("FONT", ["vector", "proportional", "fixed"]));
         yield return Branch("Ratio", new[] { 4, 6, 8, 10, 12, 15, 20 }.Select(r => ($"{r} %", $"CHANGE RATIO {r}")));
         yield return Branch("Align", Words("ALIGN", CommandExecutor.AlignNames));
+        yield return Branch("Dimension line", Lengths("DLINE", 0.1016, 0.127, 0.1524, 0.254));
+        yield return Branch("Dimension unit", Words("DUNIT", ["mm", "mil", "inch", "mic"]));
 
         if (sheet.IsSymbol)
         {

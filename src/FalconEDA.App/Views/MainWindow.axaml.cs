@@ -41,6 +41,15 @@ public partial class MainWindow : Window
             };
             if (command is null)
                 return;
+            // CHANGE on its own opens the property menu, as the wrench does.
+            if (e.Key == Avalonia.Input.Key.Enter && CommandBox.Text?.Trim().TrimEnd(';').Trim() is { Length: > 0 } typed
+                && !typed.Contains(' ') && FalconEDA.Commands.CommandExecutor.FullName(typed) == "CHANGE" && ChangeButton.Flyout is { } menu)
+            {
+                CommandBox.Text = "";
+                menu.ShowAt(ChangeButton);
+                e.Handled = true;
+                return;
+            }
             command.Execute(null);
             e.Handled = true;
         };
@@ -924,9 +933,12 @@ public partial class MainWindow : Window
     {
         if (ViewModel is not { } vm)
             return;
-        var answer = await new InputDialog("TEXT", "Text to place:", "").ShowDialog<InputResult?>(this);
+        var answer = await new InputDialog("TEXT", "Text to place:", "", multiLine: true).ShowDialog<InputResult?>(this);
         if (answer is { Text.Length: > 0 })
-            vm.RunTextCommand.Execute($"TEXT '{answer.Text.Replace("'", "''")}'");
+        {
+            FalconEDA.Commands.CommandExecutor.PlaceText(vm.Editor, answer.Text);
+            vm.Editor.NotifyChanged();
+        }
         CommandBox.Focus();
     }
 

@@ -85,11 +85,12 @@ public class EditingTests
     }
 
     [Fact]
-    public void Wire_never_lands_on_the_nets_layer()
+    public void Wire_and_circle_go_on_the_layer_chosen_even_nets()
     {
-        Run("GRID MM 1; WIRE (0 0) (10 0);");
+        Run("GRID MM 1; LAYER 91; WIRE (0 0) (10 0); CIRCLE (20 0) (22 0); LAYER 94; WIRE (0 5) (10 5);");
 
-        Assert.Equal(Sheet.SymbolLayer, Assert.Single(_editor.Sheet.Wires).Layer);
-        Assert.Throws<ArgumentException>(() => _editor.Sheet.AddWire(new[] { new Point(0, 0), new Point(1, 0) }, 0.2, Sheet.NetLayer));
+        Assert.Equal([Sheet.NetLayer, Sheet.SymbolLayer], _editor.Sheet.Wires.Select(w => w.Layer));
+        Assert.Equal(Sheet.NetLayer, Assert.Single(_editor.Sheet.Plain.Circles).Layer);
+        Assert.Empty(_editor.Sheet.Nets);
     }
 }

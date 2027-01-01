@@ -306,17 +306,17 @@ public sealed class SheetView
                 AddText(text, label.Position, label.Size, label.Rotation, label.Align, label.Layer, Transform.Identity, label, label.Font, label.Ratio);
                 continue;
             }
-            // With a flag: the label's point is the flag's square end, on the wire; its tip points the way the
-            // label reads (to the sheet it names); the text inside, centred on the line.
+            // With a flag: the label's point is the flag's tip, on the wire; the flag runs out from it the way the
+            // label is turned, with the text inside, centred on the line.
             var size = label.Size;
             var half = size * 0.8;
             var length = Math.Max(1, text.Length) * size * 0.68 + size * 0.6;
             var place = new Transform(label.Position, new Rotation(label.Rotation.Angle, label.Rotation.Mirror));
-            var outline = new[] { new Point(0, half), new Point(length, half), new Point(length + half, 0), new Point(length, -half), new Point(0, -half) }
+            var outline = new[] { new Point(0, 0), new Point(half, half), new Point(length + half, half), new Point(length + half, -half), new Point(half, -half) }
                 .Select(place.Apply).ToList();
             for (var i = 0; i < outline.Count; i++)
                 Wires.Add(new Wire { From = outline[i], To = outline[(i + 1) % outline.Count], Width = Math.Max(0.1524, size * label.Ratio / 100), Layer = label.Layer });
-            AddText(text, place.Apply(new Point(size * 0.3, -size / 2)), size, label.Rotation, Align.BottomLeft, label.Layer, Transform.Identity, label, label.Font, label.Ratio);
+            AddText(text, place.Apply(new Point(half + size * 0.3, -size / 2)), size, label.Rotation, Align.BottomLeft, label.Layer, Transform.Identity, label, label.Font, label.Ratio);
         }
     }
 
@@ -363,7 +363,7 @@ public sealed class SheetView
         {
             var value = resolve(t.Value);
             if (value is not null)
-                AddText(value, t.Position, t.Size, t.Rotation, t.Align, t.Layer, transform, null, t.Font, t.Ratio);
+                AddText(value, t.Position, t.Size, t.Rotation, t.Align, t.Layer, transform, null, t.Font, t.Ratio, t.LineDistance);
         }
     }
 
@@ -428,7 +428,7 @@ public sealed class SheetView
     /// and text pointing left or down is turned around unless it has the spin flag.
     /// </summary>
     private void AddText(string value, Point position, double size, Rotation rotation, Align align, int layer, Transform transform, object? owner = null,
-        string font = "proportional", int ratio = 8)
+        string font = "proportional", int ratio = 8, int lineDistance = 50)
     {
         // Rotate with the symbol; a mirror then reflects the direction (angle -> -angle) and swaps left/right alignment.
         var angle = rotation.Angle + transform.Rotation.Angle;
@@ -445,7 +445,28 @@ public sealed class SheetView
             align = align.FlipH().FlipV();
         }
 
-        Texts.Add(new TextPrimitive(value, transform.Apply(position), size, angle, align, layer, owner, font, ratio));
+        var at = transform.Apply(position);
+        var lines = value.Replace("\r\n", "\n").Split('\n');
+        if (lines.Length == 1)
+        {
+            Texts.Add(new TextPrimitive(value, at, size, angle, align, layer, owner, font, ratio));
+            return;
+        }
+        // Several lines: one under the other, lineDistance % of the size apart; the block sits on the point
+        // by its bottom, middle or top line as the text is aligned.
+        var step = size * (1 + lineDistance / 100.0);
+        var radians = angle * Math.PI / 180;
+        var up = new Point(-Math.Sin(radians), Math.Cos(radians));
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var above = align.V switch
+            {
+                VAlign.Bottom => lines.Length - 1 - i,
+                VAlign.Top => -i,
+                _ => (lines.Length - 1) / 2.0 - i,
+            } * step;
+            Texts.Add(new TextPrimitive(lines[i], new Point(at.X + up.X * above, at.Y + up.Y * above), size, angle, align, layer, owner, font, ratio));
+        }
     }
 
     /// <summary>
