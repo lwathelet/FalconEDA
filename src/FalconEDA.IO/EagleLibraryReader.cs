@@ -8,11 +8,8 @@ public static class EagleLibraryReader
     public static Library Read(string path)
     {
         using var stream = File.OpenRead(path);
-        if (EagleSchematicReader.IsBinaryFormat(stream))
-            throw new InvalidDataException(
-                $"{Path.GetFileName(path)} uses the binary format of EAGLE 5 or earlier. Open it in EAGLE 6 or later and save it to convert it to XML.");
-
-        var document = EagleSchematicReader.LoadXml(stream);
+        // Libraries from Eagle 4 and 5 are binary; they are read into the same XML form.
+        var document = EagleBinaryLibrary.IsBinary(stream) ? EagleBinaryLibrary.Read(stream) : EagleSchematicReader.LoadXml(stream);
         var drawing = document.Root?.Element("drawing") ?? throw new InvalidDataException($"{Path.GetFileName(path)} is not an Eagle file.");
         var element = drawing.Element("library") ?? throw new InvalidDataException($"{Path.GetFileName(path)} is not an Eagle library.");
 

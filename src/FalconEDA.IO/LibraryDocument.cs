@@ -119,14 +119,8 @@ public sealed partial class LibraryDocument
     public static LibraryDocument Load(string path)
     {
         using var stream = File.OpenRead(path);
-        // Libraries saved by Eagle before version 6 are binary, not XML.
-        var first = stream.ReadByte();
-        while (first is ' ' or '\t' or '\r' or '\n' or 0xEF or 0xBB or 0xBF)
-            first = stream.ReadByte();
-        if (first != '<')
-            throw new InvalidDataException("This is a library in Eagle's old binary format (before Eagle 6). Open it in Eagle and save it once to convert it to XML.");
-        stream.Position = 0;
-        var document = EagleXml.Load(stream);
+        // Libraries saved by Eagle 4 and 5 are binary: read into XML, and written as XML once changed.
+        var document = EagleBinaryLibrary.IsBinary(stream) ? EagleBinaryLibrary.Read(stream) : EagleXml.Load(stream);
         if (document.Root?.Element("drawing")?.Element("library") is null)
             throw new InvalidDataException("Not an Eagle library: no <library> element.");
         return new LibraryDocument(document, path, File.ReadAllBytes(path));

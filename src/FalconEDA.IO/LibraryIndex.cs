@@ -36,7 +36,7 @@ public sealed record DeviceEntry(
 /// </summary>
 public sealed class LibraryIndex
 {
-    private const int CacheVersion = 4;
+    private const int CacheVersion = 5;
 
     private LibraryIndex(IReadOnlyList<DeviceEntry> entries, IReadOnlyDictionary<string, string> paths)
     {
@@ -108,7 +108,11 @@ public sealed class LibraryIndex
         try
         {
             var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null, IgnoreWhitespace = true };
-            using var reader = XmlReader.Create(path, settings);
+            // Old binary libraries are turned into XML first.
+            using var binary = File.OpenRead(path);
+            using var reader = EagleBinaryLibrary.IsBinary(binary)
+                ? EagleBinaryLibrary.Read(binary).CreateReader()
+                : XmlReader.Create(path, settings);
             // Skip and ReadFrom leave the reader on the next node already, so it is only moved on by hand otherwise.
             reader.Read();
             while (!reader.EOF)
@@ -151,9 +155,9 @@ public sealed class LibraryIndex
                 }
             }
         }
-        catch (XmlException)
+        catch (Exception e) when (e is XmlException or InvalidDataException or IOException or ArgumentException)
         {
-            // Old binary libraries and broken files are left out of the index.
+            // Broken files are left out of the index.
         }
         return entries;
     }

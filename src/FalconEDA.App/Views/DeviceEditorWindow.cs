@@ -185,6 +185,8 @@ public sealed class DeviceEditorWindow : Window
         try
         {
             _info = _document.DeviceSet(_name);
+            // The variants in name order (R0402 before R0603, 2 before 10), whatever their order in the file.
+            _info = _info with { Variants = _info.Variants.OrderBy(v => v.Name, NaturalOrder.Instance).ToList() };
             _library = _document.Read();
             Title = $"FalconEDA device {_name} - {_document.Name}{(_document.IsModified ? " *" : "")}";
             _prefix.Text = _info.Prefix;
