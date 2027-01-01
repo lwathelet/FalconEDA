@@ -190,7 +190,7 @@ public class NamingTests
     {
         _editor.Schematic.AddSheet().AddNet(new[] { new Point(0, 0), new Point(10, 0) }, name: "VCC");
 
-        Assert.Equal(new[] { NameScope.Sheet, NameScope.AllSheets }, ClickName(new Point(50.8, 35)).Scopes);
+        Assert.Equal(new[] { NameScope.Piece, NameScope.Sheet, NameScope.AllSheets }, ClickName(new Point(50.8, 35)).Scopes);
     }
 
     [Fact]

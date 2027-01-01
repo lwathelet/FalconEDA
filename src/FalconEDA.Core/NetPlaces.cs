@@ -25,11 +25,7 @@ public sealed partial class Schematic
     {
         var format = XrefFormat;
         var flag = format.Contains("%F");
-        var others = NetPlaces(net).Where(p => p.Sheet != sheet).ToList();
-        var forward = GeometryMath.NormalizeAngle(angle) is var a && (Math.Abs(a) < 1 || Math.Abs(a - 270) < 1);
-        var after = others.Where(p => p.Sheet > sheet).OrderBy(p => p.Sheet).FirstOrDefault();
-        var before = others.Where(p => p.Sheet < sheet).OrderByDescending(p => p.Sheet).FirstOrDefault();
-        var target = forward ? after ?? before : before ?? after;
+        var target = XrefTarget(net, sheet, angle);
         if (target is null)
             return (net, flag);
         var cell = target.Cell ?? "";
@@ -38,6 +34,16 @@ public sealed partial class Schematic
         var text = format.Replace("%F", "").Replace("%N", net).Replace("%S", (target.Sheet + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))
             .Replace("%C", column.Length > 0 ? column : "?").Replace("%R", row.Length > 0 ? row : "?");
         return (text, flag);
+    }
+
+    /// <summary>The place an xref label names: the next sheet of its net the way it points (see <see cref="XrefText"/>).</summary>
+    public NetPlace? XrefTarget(string net, int sheet, double angle)
+    {
+        var others = NetPlaces(net).Where(p => p.Sheet != sheet).ToList();
+        var forward = GeometryMath.NormalizeAngle(angle) is var a && (Math.Abs(a) < 1 || Math.Abs(a - 270) < 1);
+        var after = others.Where(p => p.Sheet > sheet).OrderBy(p => p.Sheet).FirstOrDefault();
+        var before = others.Where(p => p.Sheet < sheet).OrderByDescending(p => p.Sheet).FirstOrDefault();
+        return forward ? after ?? before : before ?? after;
     }
 
     /// <summary>Every sheet a net is on, with a point of it there (its first label, else its first wire) and the frame cell.</summary>
@@ -49,7 +55,7 @@ public sealed partial class Schematic
             var nets = Sheets[s].Nets.Where(n => n.Name == net).ToList();
             if (nets.Count == 0)
                 continue;
-            var at = nets.SelectMany(n => n.Labels).Select(l => (Point?)l.Position).FirstOrDefault()
+            var at = nets.SelectMany(n => n.Labels).OrderByDescending(l => l.Xref).Select(l => (Point?)l.Position).FirstOrDefault()
                 ?? nets.SelectMany(n => n.Wires).Select(w => (Point?)w.From).FirstOrDefault();
             if (at is { } point)
                 places.Add(new NetPlace(s, point, FrameCell(s, point)));

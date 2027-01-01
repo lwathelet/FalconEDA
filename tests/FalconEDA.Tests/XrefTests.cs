@@ -7,6 +7,40 @@ namespace FalconEDA.Tests;
 public class XrefTests
 {
     [Fact]
+    public void Moving_an_xref_label_on_a_wire_end_takes_the_wire_end_along()
+    {
+        var schematic = EagleSchematicReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(EagleSchematicReaderTests.Sample)));
+        var sheet = schematic.Sheets[0];
+        var net = new Net { Name = "DEC1" };
+        var wire = new Wire { From = new Point(0, 0), To = new Point(10, 0), Width = 0.1524, Layer = 91 };
+        net.Wires.Add(wire);
+        var label = new Label { Position = new Point(0, 0), Xref = true, Rotation = new Rotation(180, false) };
+        net.Labels.Add(label);
+        sheet.Nets.Add(net);
+
+        var selection = sheet.SelectForMove(new Point(0, 0), 0.5);
+
+        Assert.Contains(label, selection.Labels);
+        Assert.Contains((wire, false), selection.WireEnds);
+    }
+
+    [Fact]
+    public void An_xref_label_s_target_is_the_sheet_it_names()
+    {
+        var schematic = EagleSchematicReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(EagleSchematicReaderTests.Sample)));
+        foreach (var _ in new[] { 1, 2 })
+        {
+            var sheet = schematic.AddSheet();
+            var net = new Net { Name = "VCC" };
+            net.Wires.Add(new Wire { From = new Point(5, 5), To = new Point(10, 5), Width = 0.1524, Layer = 91 });
+            sheet.Nets.Add(net);
+        }
+        Assert.Equal(2, schematic.XrefTarget("VCC", 1, 0)!.Sheet);
+        Assert.Equal(0, schematic.XrefTarget("VCC", 1, 180)!.Sheet);
+        Assert.Equal(new Point(5, 5), schematic.XrefTarget("VCC", 1, 0)!.At);
+    }
+
+    [Fact]
     public void A_label_points_out_of_the_wire_end_it_is_picked_near()
     {
         var net = new Net { Name = "RF_CS" };

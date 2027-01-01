@@ -428,6 +428,29 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>A library file in the library editor (the one already open if it is), with this element opened.</summary>
+    private void OpenLibraryElement(string path, FalconEDA.IO.LibraryKind kind, string name, string library)
+    {
+        if (ViewModel is not { } vm)
+            return;
+        try
+        {
+            if (!_libraryWindows.TryGetValue(path, out var window))
+            {
+                window = new LibraryWindow(FalconEDA.IO.LibraryDocument.Load(path));
+                _libraryWindows[path] = window;
+                window.Closed += (_, _) => _libraryWindows.Remove(path);
+                window.Show();
+            }
+            window.Activate();
+            vm.Status = window.OpenElement(kind, name) ? $"{library}: {name} opened" : $"{library}.lbr has no {name}.";
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or System.Xml.XmlException or System.IO.InvalidDataException or UnauthorizedAccessException)
+        {
+            vm.Status = $"Could not open {path}: {ex.Message}";
+        }
+    }
+
     /// <summary>File, Board, Open board: a board file in the board window.</summary>
     private async void OnOpenBoard(object? sender, RoutedEventArgs e)
     {
@@ -773,7 +796,13 @@ public partial class MainWindow : Window
     {
         if (ViewModel is not { } vm)
             return;
-        var choice = await new AddPartDialog(vm.Libraries, filter).ShowDialog<string?>(this);
+        var dialog = new AddPartDialog(vm.Libraries, filter);
+        var choice = await dialog.ShowDialog<string?>(this);
+        if (dialog.EditRequest is { } edit)
+        {
+            OpenLibraryElement(edit.Path, FalconEDA.IO.LibraryKind.DeviceSet, edit.DeviceSet, edit.Library);
+            return;
+        }
         if (choice is null)
         {
             CommandBox.Focus();
@@ -853,11 +882,20 @@ public partial class MainWindow : Window
             return;
         var labels = request.Scopes.Select(s => s switch
         {
-            NameScope.Piece => "Only this piece of the net",
-            NameScope.Sheet => "The whole net on this sheet",
-            _ => "The net on all sheets",
+            NameScope.Piece => "This segment",
+            NameScope.Sheet => "Every segment on this sheet",
+            _ => "Every segment on all sheets",
         }).ToList();
-        var answer = await new InputDialog("NAME", $"New name for {request.Name}:", request.Name, labels).ShowDialog<InputResult?>(this);
+        var answer = await new InputDialog("NAME", $"New name for {request.Name}:", request.Name, labels,
+            choicesTitle: "Change the name of:", check: request.IsNet && request.At is not null ? "Place a label" : null).ShowDialog<InputResult?>(this);
+        // A net name already used elsewhere joins the two nets: ask first.
+        if (answer is { Text.Length: > 0 } && answer.Text != request.Name && request.IsNet
+            && vm.Editor.Schematic.Sheets.Any(s => s.Nets.Any(n => n.Name.Equals(answer.Text, StringComparison.Ordinal)))
+            && !await new ConfirmDialog("NAME", $"A net called {answer.Text} exists already. Connect {request.Name} and {answer.Text}?", "Connect").ShowDialog<bool>(this))
+        {
+            CommandBox.Focus();
+            return;
+        }
         if (answer is { Text.Length: > 0 } && answer.Text != request.Name)
         {
             var scope = request.Scopes.Count > 0 ? request.Scopes[answer.Choice] : NameScope.AllSheets;
@@ -869,6 +907,13 @@ public partial class MainWindow : Window
                 NameScope.Sheet => $"NAME {Quote(request.Name)} {Quote(answer.Text)} SHEET",
                 _ => $"NAME {Quote(request.Name)} {Quote(answer.Text)}",
             });
+            // Place a label: LABEL picks the renamed net where it was clicked, and the label follows the mouse.
+            if (answer.Checked && request.At is { } labelAt)
+            {
+                vm.RunTextCommand.Execute("LABEL");
+                if (vm.Editor.Tool is FalconEDA.Commands.LabelTool labelTool)
+                    labelTool.Click(labelAt, vm.Editor.Grid.SizeMm / 2, 1);
+            }
         }
         CommandBox.Focus();
     }

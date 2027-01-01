@@ -338,8 +338,10 @@ public sealed class EditorCanvas : Control
             return;
 
         var bounds = View?.Bounds() ?? new FalconEDA.Core.Rect(new CorePoint(0, 0), new CorePoint(250, 180));
-        var width = Math.Max(bounds.Width, 10);
-        var height = Math.Max(bounds.Height, 10);
+        // A sheet is never zoomed in past 10 mm; a preview of a small package (0402 is 1 mm long) may be.
+        var least = _preview is null ? 10 : 0.5;
+        var width = Math.Max(bounds.Width, least);
+        var height = Math.Max(bounds.Height, least);
         _scale = Math.Min(Bounds.Width / width, Bounds.Height / height) * fill;
         var center = new CorePoint((bounds.Min.X + bounds.Max.X) / 2, (bounds.Min.Y + bounds.Max.Y) / 2);
         _offset = new Point(Bounds.Width / 2 - center.X * _scale, Bounds.Height / 2 + center.Y * _scale);
@@ -922,9 +924,11 @@ public sealed class EditorCanvas : Control
             && jumpEditor.Sheet.TextAt(ToWorld(point.Position), PickRadius) is FalconEDA.Core.Label jumpLabel
             && NetOf(jumpEditor, jumpLabel) is { } jumpNet)
         {
-            // Double-click on a label: on to the net's next sheet, round and round.
+            // Double-click on a label: an xref label goes to the sheet it names; another on to the net's next sheet, round and round.
             var places = jumpEditor.Schematic.NetPlaces(jumpNet.Name);
-            var next = places.FirstOrDefault(p => p.Sheet > jumpEditor.SheetIndex) ?? places.FirstOrDefault(p => p.Sheet != jumpEditor.SheetIndex);
+            var next = jumpLabel.Xref
+                ? jumpEditor.Schematic.XrefTarget(jumpNet.Name, jumpEditor.SheetIndex, jumpLabel.Rotation.Angle)
+                : places.FirstOrDefault(p => p.Sheet > jumpEditor.SheetIndex) ?? places.FirstOrDefault(p => p.Sheet != jumpEditor.SheetIndex);
             if (next is not null)
                 jumpEditor.ShowPoint(next.Sheet, next.At);
             _pressAt = null;

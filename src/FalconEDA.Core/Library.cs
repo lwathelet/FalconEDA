@@ -11,6 +11,13 @@ public sealed class Symbol
 }
 
 /// <summary>One symbol of a device set; a device set with several gates is, for example, a quad op-amp.</summary>
+/// <summary>How a device is named: device set, technology and package variant; a * in the set name is where the technology goes.</summary>
+public static class DeviceNames
+{
+    public static string FullName(string deviceSet, string technology, string device) =>
+        deviceSet.Contains('*') ? deviceSet.Replace("*", technology) + device : deviceSet + technology + device;
+}
+
 public sealed class Gate
 {
     public required string Name { get; init; }

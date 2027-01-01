@@ -294,6 +294,8 @@ public sealed class SheetView
 
         foreach (var label in net.Labels)
         {
+            // A label's point gets the origin cross too: where it is picked up to move it.
+            Origins.Add((label.Position, label.Layer));
             if (!label.Xref)
             {
                 AddText(net.Name, label.Position, label.Size, label.Rotation, label.Align, label.Layer, Transform.Identity, label, label.Font, label.Ratio);
@@ -310,13 +312,13 @@ public sealed class SheetView
             // label is turned, with the text inside, centred on the line.
             var size = label.Size;
             var half = size * 0.8;
-            var length = Math.Max(1, text.Length) * size * 0.68 + size * 0.6;
+            var length = Math.Max(1, text.Length) * size * 0.8 + size * 0.9;
             var place = new Transform(label.Position, new Rotation(label.Rotation.Angle, label.Rotation.Mirror));
             var outline = new[] { new Point(0, 0), new Point(half, half), new Point(length + half, half), new Point(length + half, -half), new Point(half, -half) }
                 .Select(place.Apply).ToList();
             for (var i = 0; i < outline.Count; i++)
                 Wires.Add(new Wire { From = outline[i], To = outline[(i + 1) % outline.Count], Width = Math.Max(0.1524, size * label.Ratio / 100), Layer = label.Layer });
-            AddText(text, place.Apply(new Point(half + size * 0.3, -size / 2)), size, label.Rotation, Align.BottomLeft, label.Layer, Transform.Identity, label, label.Font, label.Ratio);
+            AddText(text, place.Apply(new Point(half + length / 2, 0)), size, label.Rotation, new Align(HAlign.Center, VAlign.Center), label.Layer, Transform.Identity, label, label.Font, label.Ratio);
         }
     }
 

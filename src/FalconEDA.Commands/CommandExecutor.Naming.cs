@@ -60,7 +60,7 @@ public static partial class CommandExecutor
             var severalPieces = Core.Net.ConnectedGroups(net.Wires).Count > 1;
             var otherSheets = editor.Schematic.Sheets.Any(s => s != sheet && s.Nets.Any(n => n.Name == net.Name));
             var scopes = new List<NameScope>();
-            if (severalPieces)
+            if (severalPieces || otherSheets)
                 scopes.Add(NameScope.Piece);
             if (severalPieces || otherSheets)
                 scopes.Add(NameScope.Sheet);
@@ -380,7 +380,7 @@ public sealed class LabelTool(Editor editor) : ITool
             {
                 // The flag the label will have, as wide as its text will be.
                 var (text, _) = editor.Schematic.XrefText(_net.Name, editor.SheetIndex, Style.Angle);
-                var (half, length) = (Size * 0.8, Math.Max(1, text.Length) * Size * 0.68 + Size * 0.6);
+                var (half, length) = (Size * 0.8, Math.Max(1, text.Length) * Size * 0.8 + Size * 0.9);
                 corners = new[] { new Point(0, 0), new Point(half, half), new Point(length + half, half), new Point(length + half, -half), new Point(half, -half) }
                     .Select(transform.Apply).ToList();
             }

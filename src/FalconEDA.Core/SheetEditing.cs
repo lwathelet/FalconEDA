@@ -74,6 +74,15 @@ public sealed partial class Sheet
         {
             case Label label:
                 selection.Labels.Add(label);
+                // An xref label on the end of a net wire is connected to it: the wire end moves with it.
+                if (label.Xref && Nets.FirstOrDefault(n => n.Labels.Contains(label)) is { } owner)
+                    foreach (var end in owner.Wires)
+                    {
+                        if (GeometryMath.SamePoint(end.From, label.Position))
+                            selection.WireEnds.Add((end, false));
+                        if (GeometryMath.SamePoint(end.To, label.Position))
+                            selection.WireEnds.Add((end, true));
+                    }
                 return selection;
             case PlacedAttribute attribute:
                 // A smashed name or value moves on its own, as in Eagle.

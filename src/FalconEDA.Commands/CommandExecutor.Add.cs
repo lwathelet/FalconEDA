@@ -119,6 +119,14 @@ public static partial class CommandExecutor
             ?? editor.Schematic.Libraries.Values.FirstOrDefault(l => l.Name.Equals(libraryName, StringComparison.OrdinalIgnoreCase))
             ?? throw new CommandException($"ADD: there is no library {libraryName}.");
 
+        // A full name with its technology (L-EU_15N_L0402, 74*00N as 74LS00N) names all three at once.
+        foreach (var set in library.DeviceSets.Values)
+            foreach (var (deviceName, d) in set.Devices)
+                foreach (var tech in d.Technologies.Keys.DefaultIfEmpty(""))
+                    if (DeviceNames.FullName(set.Name, tech, deviceName).Equals(fullName, StringComparison.OrdinalIgnoreCase)
+                        && (tech.Length > 0 || set.Name.Contains('*')))
+                        return (library, set, deviceName, tech);
+
         // R-EU_R0402 is device set R-EU_ with device R0402; the longest matching device set name wins.
         var match = library.DeviceSets.Values
             .Where(d => fullName.StartsWith(d.Name, StringComparison.OrdinalIgnoreCase))

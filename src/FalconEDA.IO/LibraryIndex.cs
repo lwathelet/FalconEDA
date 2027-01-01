@@ -14,10 +14,17 @@ public sealed record DeviceEntry(
     string Package,
     string Prefix,
     string Description,
-    int Gates)
+    int Gates,
+    string Attributes = "",
+    string Technology = "")
 {
-    /// <summary>The name ADD takes before the @: device set and device together, e.g. R-EU_R0402.</summary>
-    public string FullName => DeviceSet + Device;
+    /// <summary>
+    /// The name ADD takes before the @: device set, technology and package variant, e.g. R-EU_R0402 or L-EU_15N_L0402;
+    /// a * in the device set name is where the technology goes (74*00N).
+    /// </summary>
+    public string FullName => FullNameOf(DeviceSet, Technology, Device);
+
+    public static string FullNameOf(string deviceSet, string technology, string device) => FalconEDA.Core.DeviceNames.FullName(deviceSet, technology, device);
 
     /// <summary>The argument for ADD, e.g. R-EU_R0402@rcl.</summary>
     public string AddName => $"{FullName}@{Library}";
@@ -29,7 +36,7 @@ public sealed record DeviceEntry(
 /// </summary>
 public sealed class LibraryIndex
 {
-    private const int CacheVersion = 1;
+    private const int CacheVersion = 4;
 
     private LibraryIndex(IReadOnlyList<DeviceEntry> entries, IReadOnlyDictionary<string, string> paths)
     {
@@ -75,14 +82,23 @@ public sealed class LibraryIndex
     }
 
     /// <summary>Devices whose name, library, package or description contain every word of <paramref name="text"/>.</summary>
-    public IEnumerable<DeviceEntry> Search(string text)
+    public IEnumerable<DeviceEntry> Search(string text, bool inAttributes = false)
     {
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return Entries.Where(e => words.All(w =>
-            e.FullName.Contains(w, StringComparison.OrdinalIgnoreCase)
-            || e.Library.Contains(w, StringComparison.OrdinalIgnoreCase)
-            || e.Package.Contains(w, StringComparison.OrdinalIgnoreCase)
-            || e.Description.Contains(w, StringComparison.OrdinalIgnoreCase)));
+        // Each word must be found in the name, library, package or description. A word with * (any text) or
+        // ? (one character) is a pattern for a whole field: R-EU* starts with R-EU, *0402 ends with 0402.
+        var tests = text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Matcher).ToList();
+        return Entries.Where(e => tests.All(test => test(e.FullName) || test(e.Library) || test(e.Package) || test(e.Description)
+            || inAttributes && e.Attributes.Split('\n').Any(test)));
+    }
+
+    private static Func<string, bool> Matcher(string word)
+    {
+        if (word.IndexOfAny(['*', '?']) < 0)
+            return field => field.Contains(word, StringComparison.OrdinalIgnoreCase);
+        var pattern = "^" + System.Text.RegularExpressions.Regex.Escape(word).Replace("\\*", ".*").Replace("\\?", ".") + "$";
+        var regex = new System.Text.RegularExpressions.Regex(pattern,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        return regex.IsMatch;
     }
 
     /// <summary>Reads only the device sets of a library file, skipping symbols and packages.</summary>
@@ -93,17 +109,25 @@ public sealed class LibraryIndex
         {
             var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null, IgnoreWhitespace = true };
             using var reader = XmlReader.Create(path, settings);
-            while (reader.Read())
+            // Skip and ReadFrom leave the reader on the next node already, so it is only moved on by hand otherwise.
+            reader.Read();
+            while (!reader.EOF)
             {
                 if (reader.NodeType != XmlNodeType.Element)
+                {
+                    reader.Read();
                     continue;
+                }
                 if (reader.Name is "packages" or "symbols" or "packages3d")
                 {
                     reader.Skip();
                     continue;
                 }
                 if (reader.Name != "deviceset")
+                {
+                    reader.Read();
                     continue;
+                }
 
                 var deviceSet = (XElement)XNode.ReadFrom(reader);
                 var name = (string?)deviceSet.Attribute("name") ?? "";
@@ -112,8 +136,18 @@ public sealed class LibraryIndex
                 var gates = deviceSet.Element("gates")?.Elements("gate").Count() ?? 0;
                 foreach (var device in deviceSet.Element("devices")?.Elements("device") ?? [])
                 {
-                    entries.Add(new DeviceEntry(library, path, name, (string?)device.Attribute("name") ?? "",
-                        (string?)device.Attribute("package") ?? "", prefix, description, gates));
+                    // One entry per technology, with its attribute values (part numbers, values...) for searching.
+                    var technologies = device.Element("technologies")?.Elements("technology").ToList() ?? [];
+                    if (technologies.Count == 0)
+                        technologies = [new XElement("technology", new XAttribute("name", ""))];
+                    foreach (var technology in technologies)
+                    {
+                        var attributes = string.Join("\n", technology.Elements("attribute")
+                            .Select(a => (string?)a.Attribute("value") ?? "").Where(v => v.Length > 0).Distinct());
+                        entries.Add(new DeviceEntry(library, path, name, (string?)device.Attribute("name") ?? "",
+                            (string?)device.Attribute("package") ?? "", prefix, description, gates, attributes,
+                            (string?)technology.Attribute("name") ?? ""));
+                    }
                 }
             }
         }

@@ -7,7 +7,7 @@ using Avalonia.Layout;
 namespace FalconEDA.App.Views;
 
 /// <summary>The text typed, and which of the choices was picked (0 when there were none).</summary>
-public sealed record InputResult(string Text, int Choice);
+public sealed record InputResult(string Text, int Choice, bool Checked = false);
 
 /// <summary>
 /// Asks for one line of text, e.g. a new name for NAME, optionally with a few choices to pick one from
@@ -15,7 +15,8 @@ public sealed record InputResult(string Text, int Choice);
 /// </summary>
 public sealed class InputDialog : Window
 {
-    public InputDialog(string title, string prompt, string text, IReadOnlyList<string>? choices = null, bool multiLine = false)
+    public InputDialog(string title, string prompt, string text, IReadOnlyList<string>? choices = null, bool multiLine = false,
+        string choicesTitle = "Rename:", string? check = null)
     {
         Title = title;
         Width = 420;
@@ -45,8 +46,10 @@ public sealed class InputDialog : Window
         }
         var options = (choices ?? []).Select((c, i) => new RadioButton { Content = c, GroupName = "choice", IsChecked = i == 0 }).ToList();
 
+        var box = check is null ? null : new CheckBox { Content = check };
         var ok = new Button { Content = "OK", MinWidth = 90, IsDefault = true };
-        ok.Click += (_, _) => Close(new InputResult(input.Text?.Trim() ?? "", options.FindIndex(o => o.IsChecked == true) is var i and >= 0 ? i : 0));
+        ok.Click += (_, _) => Close(new InputResult(input.Text?.Trim() ?? "", options.FindIndex(o => o.IsChecked == true) is var i and >= 0 ? i : 0,
+            box?.IsChecked == true));
         var cancel = new Button { Content = "Cancel", MinWidth = 90, IsCancel = true };
         cancel.Click += (_, _) => Close(null);
 
@@ -62,11 +65,13 @@ public sealed class InputDialog : Window
         if (options.Count > 0)
         {
             var group = new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };
-            group.Children.Add(new TextBlock { Text = "Rename:" });
+            group.Children.Add(new TextBlock { Text = choicesTitle });
             foreach (var option in options)
                 group.Children.Add(option);
             root.Children.Add(group);
         }
+        if (box is not null)
+            root.Children.Add(box);
         root.Children.Add(buttons);
         Content = root;
 
