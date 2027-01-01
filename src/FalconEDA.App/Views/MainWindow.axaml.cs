@@ -91,6 +91,12 @@ public partial class MainWindow : Window
                     }, name, arguments, execute, text => vm.Status = text);
                 };
                 vm.Editor.AddDialogRequested += async filter => await ChoosePartAsync(filter);
+                vm.Editor.OpenLibraryRequested += async name =>
+                {
+                    var status = await LibraryOpener.OpenAsync(this, name, vm.Settings.LibraryFolders, System.IO.Path.GetDirectoryName(vm.Editor.FilePath));
+                    if (status.Length > 0)
+                        vm.Status = status;
+                };
                 vm.Editor.InfoRequested += async info =>
                 {
                     var said = await InfoWindow.ShowAsync(this, vm.Editor, info);
@@ -390,8 +396,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private readonly Dictionary<string, LibraryWindow> _libraryWindows = new(StringComparer.OrdinalIgnoreCase);
-
     /// <summary>
     /// A part's Open symbol / Open device: its library file from the library folders, in the library editor, with
     /// the gate's symbol or the device set opened. A library already open is used as it is.
@@ -408,14 +412,7 @@ public partial class MainWindow : Window
         }
         try
         {
-            if (!_libraryWindows.TryGetValue(path, out var window))
-            {
-                window = new LibraryWindow(FalconEDA.IO.LibraryDocument.Load(path));
-                _libraryWindows[path] = window;
-                window.Closed += (_, _) => _libraryWindows.Remove(path);
-                window.Show();
-            }
-            window.Activate();
+            var window = LibraryOpener.Show(path);
             var symbol = embedded.DeviceSets.GetValueOrDefault(part.DeviceSet)?.Gates.GetValueOrDefault(instance.Gate)?.Symbol;
             var (kind, name) = device ? (FalconEDA.IO.LibraryKind.DeviceSet, part.DeviceSet) : (FalconEDA.IO.LibraryKind.Symbol, symbol ?? "");
             vm.Status = window.OpenElement(kind, name)
@@ -435,14 +432,7 @@ public partial class MainWindow : Window
             return;
         try
         {
-            if (!_libraryWindows.TryGetValue(path, out var window))
-            {
-                window = new LibraryWindow(FalconEDA.IO.LibraryDocument.Load(path));
-                _libraryWindows[path] = window;
-                window.Closed += (_, _) => _libraryWindows.Remove(path);
-                window.Show();
-            }
-            window.Activate();
+            var window = LibraryOpener.Show(path);
             vm.Status = window.OpenElement(kind, name) ? $"{library}: {name} opened" : $"{library}.lbr has no {name}.";
         }
         catch (Exception ex) when (ex is System.IO.IOException or System.Xml.XmlException or System.IO.InvalidDataException or UnauthorizedAccessException)

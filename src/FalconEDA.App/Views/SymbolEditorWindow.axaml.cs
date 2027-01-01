@@ -26,6 +26,7 @@ public partial class SymbolEditorWindow : Window
     public SymbolEditorWindow()
     {
         InitializeComponent();
+        WindowSizing.FitToScreen(this, compact: true);
         _library = LibraryDocument.New();
         _symbol = "";
         _applied = () => { };
@@ -39,6 +40,7 @@ public partial class SymbolEditorWindow : Window
     public SymbolEditorWindow(LibraryDocument library, LibraryKind kind, string symbol, Action applied)
     {
         InitializeComponent();
+        WindowSizing.FitToScreen(this, compact: true);
         _library = library;
         _kind = kind;
         _symbol = symbol;

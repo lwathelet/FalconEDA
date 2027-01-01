@@ -26,6 +26,7 @@ public static partial class CommandExecutor
         ["DISPLAY"] = Display,
         ["ERC"] = ErcCommand,
         ["EDIT"] = Edit,
+        ["OPEN"] = Open,
         ["GRID"] = Grid,
         ["GROUP"] = Group,
         ["INFO"] = InfoCommand,
@@ -102,6 +103,19 @@ public static partial class CommandExecutor
     }
 
     // SCRIPT name: the commands of a script file, the ones for schematics (SCH:) or for every editor.
+    // OPEN rcl, OPEN C:\lbr\my.lbr, or OPEN alone to choose the file: a library in the library editor.
+    private static string Open(Editor editor, Command command)
+    {
+        var name = string.Join(" ", command.Arguments.Select(a => a switch
+        {
+            WordArgument w => w.Value,
+            TextArgument t => t.Value,
+            _ => "",
+        }).Where(s => s.Length > 0));
+        editor.RequestOpenLibrary(name.Length == 0 ? null : name);
+        return "";
+    }
+
     private static string Script(Editor editor, Command command)
     {
         var name = command.Arguments switch

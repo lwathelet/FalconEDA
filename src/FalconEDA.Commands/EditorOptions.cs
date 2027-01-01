@@ -54,6 +54,14 @@ public sealed class EditorOptions
     /// <summary>How far ROUTE reaches to snap onto a pad, via or track off the grid, in mm.</summary>
     public double SnapLength { get; set; } = 0.508;
 
+    /// <summary>The attributes a technology usually has, separated by spaces; the TECHNOLOGY window's Default attributes adds them.</summary>
+    public string DefaultAttributes { get; set; } = "BREF MNF PACKAGE REF VAL";
+
+    /// <summary><see cref="DefaultAttributes"/> as names, in capitals, once each.</summary>
+    public IReadOnlyList<string> DefaultAttributeNames() =>
+        DefaultAttributes.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(n => n.ToUpperInvariant()).Distinct().ToList();
+
     public EditorOptions Clone() => (EditorOptions)MemberwiseClone();
 
     /// <summary>Takes every setting of <paramref name="other"/>, so that editors holding this object follow.</summary>

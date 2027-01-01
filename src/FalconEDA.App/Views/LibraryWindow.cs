@@ -57,6 +57,7 @@ public sealed class LibraryWindow : Window
         _layers = PreviewLayers();
         Width = 1280;
         Height = 800;
+        WindowSizing.FitToScreen(this, compact: true);
 
         foreach (var kind in new[] { LibraryKind.DeviceSet, LibraryKind.Package, LibraryKind.Symbol })
         {

@@ -47,6 +47,7 @@ public sealed class AddPartDialog : Window
         Width = 1100;
         Height = 600;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        WindowSizing.FitToScreen(this);
 
         // Library, then device, then its package variants; a name column and a description column.
         _results.ItemTemplate = new FuncTreeDataTemplate<LibraryNode>((node, _) =>

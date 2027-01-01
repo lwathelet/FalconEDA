@@ -21,6 +21,17 @@ public class BoardCommandLineTests
     private static Signal B(Board board) => board.Signals.Single(s => s.Name == "B");
 
     [Fact]
+    public void Open_asks_the_board_window_for_the_library()
+    {
+        var (_, editor) = Open();
+        var asked = new List<string>();
+        editor.WindowCommand += asked.Add;
+        editor.Execute("OPEN rcl");
+        editor.Execute("OPEN");
+        Assert.Equal(["OPEN rcl", "OPEN "], asked);
+    }
+
+    [Fact]
     public void Numbers_are_in_the_grid_unit_or_their_own_and_coordinates_can_be_from_the_mark()
     {
         var (board, editor) = Open();

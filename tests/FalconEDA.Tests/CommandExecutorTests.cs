@@ -14,6 +14,17 @@ public class CommandExecutorTests
     }
 
     [Fact]
+    public void Open_asks_the_app_for_the_library_named_or_a_file_dialog()
+    {
+        var asked = new List<string?>();
+        _editor.OpenLibraryRequested += asked.Add;
+        Run("OPEN rcl;");
+        Run("OPEN 'C:\\my libs\\parts.lbr';");
+        Run("OPEN;");
+        Assert.Equal(["rcl", "C:\\my libs\\parts.lbr", null], asked);
+    }
+
+    [Fact]
     public void Grid_sets_unit_and_size()
     {
         Run("GRID MM 1;");

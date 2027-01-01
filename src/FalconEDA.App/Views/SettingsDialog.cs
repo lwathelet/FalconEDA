@@ -89,6 +89,14 @@ public sealed class SettingsDialog : Window
             "How far from the click ROUTE finds a pad, via or track to start on or end at, off the grid too. "
             + "With a unit: mm, mil, mic or inch (a plain number is mm)."));
 
+        right.Children.Add(Heading("Libraries"));
+        var attributes = new TextBox { Text = _options.DefaultAttributes, Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
+        attributes.TextChanged += (_, _) => _options.DefaultAttributes = attributes.Text ?? "";
+        ToolTip.SetTip(attributes, "The attributes a technology usually has, separated by spaces. "
+            + "Default attributes in the technologies window adds those a technology does not have yet.");
+        right.Children.Add(new TextBlock { Text = "Default attributes" });
+        right.Children.Add(attributes);
+
         var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("*,24,*"), Margin = new Thickness(14, 10, 14, 0) };
         columns.Children.Add(left);
         Grid.SetColumn(right, 2);

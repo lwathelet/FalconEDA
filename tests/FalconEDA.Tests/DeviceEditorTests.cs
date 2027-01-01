@@ -109,6 +109,9 @@ public class DeviceEditorTests : IDisposable
         _library.AddVariant("R-EU_", "R0603", "R0603");
         _library.AddTechnology("R-EU_", "10K_");
         Assert.All(_library.DeviceSet("R-EU_").Variants, v => Assert.Contains(v.Technologies, t => t.Name == "10K_"));
+        // Typed in small letters, kept in capitals.
+        _library.AddTechnology("R-EU_", "1p1_");
+        Assert.All(_library.DeviceSet("R-EU_").Variants, v => Assert.Contains(v.Technologies, t => t.Name == "1P1_"));
 
         _library.SetTechnologyAttributes("R-EU_", "R0402", "10K_",
             [new TechnologyAttribute("MNF", "RC0402-10K", false), new TechnologyAttribute("VAL", "10K", false)]);

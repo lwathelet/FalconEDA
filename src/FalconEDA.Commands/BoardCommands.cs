@@ -190,6 +190,9 @@ public sealed partial class BoardEditor
                     ?? throw new CommandException($"There is no script {name}.");
                 return ScriptFile.Run(path, "BRD", Execute);
             }
+            case "OPEN":
+                WindowCommand?.Invoke("OPEN " + string.Join(' ', args));
+                return "";
             case "UNDO":
                 Undo();
                 return "";
@@ -276,7 +279,7 @@ public sealed partial class BoardEditor
     private static readonly string[] Verbs =
     [
         "ARC", "ASSIGN", "CAM", "CHANGE", "CIRCLE", "DELETE", "DIMENSION", "DISPLAY", "DRC", "ERRORS", "GRID", "GROUP", "HOLE", "INFO", "LAYER",
-        "LINE", "LOCK", "MARK", "MEANDER", "MENU", "MIRROR", "MITER", "MOVE", "NAME", "OPTIMIZE", "POLYGON", "RATSNEST", "RECT", "REDO", "RIPUP", "ROTATE", "ROUTE",
+        "LINE", "LOCK", "MARK", "MEANDER", "MENU", "MIRROR", "MITER", "MOVE", "NAME", "OPEN", "OPTIMIZE", "POLYGON", "RATSNEST", "RECT", "REDO", "RIPUP", "ROTATE", "ROUTE",
         "RUN", "SAVE", "SCRIPT", "SET", "SHOW", "SIGNAL", "SMASH", "SPLIT", "TEXT", "UNDO", "VALUE", "VIA", "WINDOW", "WIRE", "WRITE",
     ];
 

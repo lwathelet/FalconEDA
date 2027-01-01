@@ -334,6 +334,14 @@ public sealed class BoardWindow : Window
     private readonly FalconEDA.Commands.EditorOptions _options;
 
     /// <param name="settings">The user's settings, shared with the schematic window (none: the defaults, not saved).</param>
+    private async System.Threading.Tasks.Task OpenLibraryAsync(string name)
+    {
+        var folders = _settings?.LibraryFolders ?? [];
+        var status = await LibraryOpener.OpenAsync(this, name.Length == 0 ? null : name, folders, _editor.DesignFolder);
+        if (status.Length > 0)
+            _status.Text = status;
+    }
+
     public BoardWindow(BoardDocument document, FalconEDA.App.Services.AppSettings? settings = null)
     {
         _document = document;
@@ -724,6 +732,9 @@ public sealed class BoardWindow : Window
                 case "FIT": _canvas.FitAll(); break;
                 case "ZOOMIN": _canvas.ZoomBy(2); break;
                 case "ZOOMOUT": _canvas.ZoomBy(0.5); break;
+                case var open when open.StartsWith("OPEN", StringComparison.Ordinal):
+                    _ = OpenLibraryAsync(open[4..].Trim());
+                    break;
             }
         };
         var commandRow = new DockPanel { Margin = new Thickness(4, 0, 4, 2) };

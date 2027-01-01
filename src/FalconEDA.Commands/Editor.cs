@@ -119,6 +119,11 @@ public sealed class Editor
 
     public void RequestAddDialog(string? filter) => AddDialogRequested?.Invoke(filter);
 
+    /// <summary>Raised by OPEN: the app opens this library (a name or a path; null: choose a file) in the library editor.</summary>
+    public event Action<string?>? OpenLibraryRequested;
+
+    public void RequestOpenLibrary(string? name) => OpenLibraryRequested?.Invoke(name);
+
     /// <summary>Raised by INFO with what to show: the app shows the properties window.</summary>
     public event Action<ObjectInfo>? InfoRequested;
 

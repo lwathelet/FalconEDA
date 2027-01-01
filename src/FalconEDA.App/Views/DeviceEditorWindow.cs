@@ -49,6 +49,7 @@ public sealed class DeviceEditorWindow : Window
         _library = document.Read();
         Width = 1250;
         Height = 820;
+        WindowSizing.FitToScreen(this, compact: true);
 
         _gates.SelectionChanged += (_, _) => ShowGate();
         _variants.SelectionChanged += (_, _) => ShowVariant();
@@ -658,6 +659,28 @@ public sealed class TechnologiesDialog : Window
         left.Children.Add(new Border { BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(1), Child = _technologies });
 
         var add = Make("New attribute", () => { AddRow("", "", false); return Task.CompletedTask; });
+        // The attributes set in Options, Settings that this technology does not have yet, with empty values.
+        var defaults = Make("Default attributes", () =>
+        {
+            var names = new FalconEDA.App.Services.AppSettings().Editor.DefaultAttributeNames();
+            try
+            {
+                names = FalconEDA.App.Services.AppSettings.Load().Editor.DefaultAttributeNames();
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+            }
+            var have = _rows.Select(r => (r.Name.Text ?? "").Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missing = names.Where(n => !have.Contains(n)).ToList();
+            foreach (var name in missing)
+                AddRow(name, "", false);
+            _status.Text = missing.Count == 0 ? "The technology has all the default attributes already." : $"Added {string.Join(", ", missing)}.";
+            return Task.CompletedTask;
+        });
+        ToolTip.SetTip(defaults, "Adds the attributes set in Options, Settings (Default attributes) that this technology does not have yet");
+        var attributeButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        attributeButtons.Children.Add(add);
+        attributeButtons.Children.Add(defaults);
         var right = new DockPanel { Margin = new Thickness(12, 0, 0, 0) };
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("160,*,90,Auto"), ColumnSpacing = 6, Margin = new Thickness(0, 0, 0, 4) };
         header.Children.Add(new TextBlock { Text = "Attribute", FontWeight = FontWeight.SemiBold });
@@ -669,9 +692,9 @@ public sealed class TechnologiesDialog : Window
         Grid.SetColumn(constantHeader, 2);
         header.Children.Add(constantHeader);
         DockPanel.SetDock(header, Dock.Top);
-        DockPanel.SetDock(add, Dock.Bottom);
+        DockPanel.SetDock(attributeButtons, Dock.Bottom);
         right.Children.Add(header);
-        right.Children.Add(add);
+        right.Children.Add(attributeButtons);
         right.Children.Add(new ScrollViewer { Content = _attributes });
 
         var close = new Button { Content = "Close", MinWidth = 90, IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right };
@@ -769,8 +792,9 @@ public sealed class TechnologiesDialog : Window
             return;
         try
         {
-            _document.AddTechnology(_deviceSet, answer.Text.Trim(), Scope);
-            _status.Text = $"Technology {Show(answer.Text.Trim())} added";
+            var name = answer.Text.Trim().ToUpperInvariant();
+            _document.AddTechnology(_deviceSet, name, Scope);
+            _status.Text = $"Technology {Show(name)} added";
         }
         catch (InvalidOperationException ex)
         {

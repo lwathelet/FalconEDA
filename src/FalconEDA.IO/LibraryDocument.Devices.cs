@@ -241,6 +241,8 @@ public sealed partial class LibraryDocument
     /// <summary>Adds a technology to the variants (all of them when <paramref name="variants"/> is null), with the attributes the first technology has, empty.</summary>
     public void AddTechnology(string deviceSet, string name, IEnumerable<string>? variants = null)
     {
+        // Technology names are always in capitals, as Eagle keeps them.
+        name = name.ToUpperInvariant();
         var targets = Targets(deviceSet, variants).Where(d => !(d.Element("technologies")?.Elements("technology").Any(t => Attr(t, "name") == name) ?? false)).ToList();
         if (targets.Count == 0)
             throw new InvalidOperationException($"The technology '{name}' is already there.");
