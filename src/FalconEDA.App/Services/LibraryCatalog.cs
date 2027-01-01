@@ -75,6 +75,8 @@ public sealed class LibraryCatalog : ILibraryProvider
         EagleLibraryWriter.AddTechnologies(path, deviceSet, device);
     }
 
+    public IReadOnlyList<string> Search(string text) => Index.Search(text).Take(2).Select(e => e.AddName).ToList();
+
     public IReadOnlyList<string> LibrariesWith(string fullName) => Index.Entries
         .Where(e => e.FullName.Equals(fullName, StringComparison.OrdinalIgnoreCase))
         .Select(e => e.Library)

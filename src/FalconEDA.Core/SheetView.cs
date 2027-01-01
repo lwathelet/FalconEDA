@@ -25,9 +25,9 @@ public sealed record TextPrimitive(string Value, Point Position, double Size, do
     }
 
     /// <summary>The corners of the text's box (estimated width, as <see cref="Contains"/>), in sheet coordinates.</summary>
-    public IReadOnlyList<Point> Corners(double shrink = 0)
+    public IReadOnlyList<Point> Corners(double shrink = 0, double perLetter = 0.68)
     {
-        var width = Math.Max(1, Overbar.Strip(Value).Split('\n').Max(l => l.Length)) * Size * 0.68;
+        var width = Math.Max(1, Overbar.Strip(Value).Split('\n').Max(l => l.Length)) * Size * perLetter;
         var lines = Value.Split('\n').Length;
         var height = Size * (1 + 1.5 * (lines - 1));
         var x0 = Align.H switch { HAlign.Center => -width / 2, HAlign.Right => -width, _ => 0 };
@@ -179,7 +179,8 @@ public sealed class SheetView
         var points = Wires.SelectMany(w => new[] { w.From, w.To })
             .Concat(Polygons.SelectMany(p => p.Vertices))
             .Concat(Circles.Select(c => c.Center))
-            .Concat(Texts.Select(t => t.Position))
+            // Wide capitals (>NAME) take more than the usual estimate: a generous width keeps them inside a fitted view.
+            .Concat(Texts.SelectMany(t => t.Corners(perLetter: 0.95)))
             .ToList();
         if (points.Count == 0)
             return null;

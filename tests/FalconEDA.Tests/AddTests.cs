@@ -88,6 +88,23 @@ public sealed class AddTests : IDisposable
 
         public IReadOnlyList<string> LibrariesWith(string fullName) =>
             _index.Entries.Where(e => e.FullName == fullName).Select(e => e.Library).Distinct().ToList();
+
+        public IReadOnlyList<string> Search(string text) => _index.Search(text).Select(e => e.AddName).ToList();
+    }
+
+    [Fact]
+    public void Add_with_a_pattern_places_the_only_match_or_opens_the_search()
+    {
+        string? opened = null;
+        _editor.AddDialogRequested += filter => opened = filter;
+        _editor.Options.CheckConnects = false;
+
+        Run("ADD *358* (10 10);");
+        Assert.Null(opened);
+        Assert.Contains(_editor.Schematic.Parts.Values, p => p.DeviceSet == "LM358");
+
+        Run("ADD * (20 20);");
+        Assert.Equal("*", opened);
     }
 
     private void Run(string text)

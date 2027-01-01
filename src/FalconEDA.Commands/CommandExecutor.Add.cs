@@ -54,6 +54,20 @@ public static partial class CommandExecutor
             return "ADD: choose a part.";
         }
 
+        // A pattern (*15n*) or a name that is not a device: searched; one device found is added, else the search opens.
+        var isPattern = spec.IndexOfAny(['*', '?']) >= 0 && !spec.Contains('@');
+        if (editor.LibraryProvider is { } provider && (isPattern || !spec.Contains('@') && provider.LibrariesWith(spec).Count == 0))
+        {
+            var found = provider.Search(spec);
+            if (found.Count == 1)
+                spec = found[0];
+            else if (isPattern || found.Count > 1)
+            {
+                editor.RequestAddDialog(spec);
+                return found.Count == 0 ? $"ADD: nothing found for {spec}." : $"ADD: several devices match {spec}; choose one.";
+            }
+        }
+
         var (library, deviceSet, device, technology) = FindDevice(editor, spec);
         if (editor.Options.CheckConnects)
             CheckConnects(library, deviceSet, device);

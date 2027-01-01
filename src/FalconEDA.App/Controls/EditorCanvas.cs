@@ -330,7 +330,8 @@ public sealed class EditorCanvas : Control
         InvalidateVisual();
     }
 
-    private void Fit() => Fit(0.9);
+    // A preview keeps a wider margin: its texts are drawn a little wider than their estimated size.
+    private void Fit() => Fit(_preview is null ? 0.9 : 0.78);
 
     private void Fit(double fill)
     {

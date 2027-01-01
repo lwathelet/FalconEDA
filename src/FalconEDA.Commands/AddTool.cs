@@ -11,6 +11,9 @@ public interface ILibraryProvider
     /// <summary>The libraries that have a device with this full name (device set and device, e.g. R-EU_R0402).</summary>
     IReadOnlyList<string> LibrariesWith(string fullName);
 
+    /// <summary>The devices a search finds (words, * and ?), as ADD arguments such as R-EU_R0402@rcl.</summary>
+    IReadOnlyList<string> Search(string text) => [];
+
     /// <summary>Writes the technologies (values) of <paramref name="device"/> that the library file lacks into it.</summary>
     void SaveValues(string library, string deviceSet, Device device);
 }
