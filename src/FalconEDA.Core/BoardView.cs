@@ -282,9 +282,50 @@ public static class Ratsnest
 
     public static IReadOnlyList<Airwire> Build(Board board)
     {
-        var pads = board.PadPositions().ToLookup(p => (p.Element, p.Pad));
+        var pads = PadLookup(board);
         var airwires = new List<Airwire>();
         foreach (var signal in board.Signals)
+        {
+            var (points, pieces) = Pieces(board, signal, pads);
+            if (pieces.Count < 2)
+                continue;
+            // Prim: join the nearest piece to what is joined, until all are.
+            var joined = new List<int>(pieces[0]);
+            var left = pieces.Skip(1).ToList();
+            while (left.Count > 0)
+            {
+                var best = (Piece: -1, A: 0, B: 0, D: double.MaxValue);
+                for (var p = 0; p < left.Count; p++)
+                {
+                    foreach (var a in joined)
+                    {
+                        foreach (var b in left[p])
+                        {
+                            var d = points[a].At.DistanceTo(points[b].At);
+                            if (d < best.D)
+                                best = (p, a, b, d);
+                        }
+                    }
+                }
+                airwires.Add(new Airwire(signal.Name, points[best.A].At, points[best.B].At));
+                joined.AddRange(left[best.Piece]);
+                left.RemoveAt(best.Piece);
+            }
+        }
+        return airwires;
+    }
+
+    /// <summary>Where each pad is, by element and pad name, for <see cref="Pieces"/>.</summary>
+    public static ILookup<(string Element, string Pad), (string Element, string Pad, Point At, int Layer, double Reach)> PadLookup(Board board) =>
+        board.PadPositions().ToLookup(p => (p.Element, p.Pad));
+
+    /// <summary>
+    /// A signal's points (pads, track ends, vias; layer 0: all copper layers) and the pieces they are joined into by
+    /// its tracks, vias and polygons: each piece as the indexes of its points.
+    /// </summary>
+    public static (List<(Point At, int Layer, double Reach)> Points, List<List<int>> Pieces) Pieces(Board board, Signal signal,
+        ILookup<(string Element, string Pad), (string Element, string Pad, Point At, int Layer, double Reach)> pads)
+    {
         {
             // The points of the signal: each with the layers it is on (0: all copper layers).
             var points = new List<(Point At, int Layer, double Reach)>();
@@ -299,7 +340,7 @@ public static class Ratsnest
             foreach (var via in signal.Vias)
                 points.Add((via.Position, 0, via.ShownDiameter / 2));
             if (points.Count < 2)
-                continue;
+                return (points, points.Count == 0 ? [] : [[0]]);
 
             var parent = Enumerable.Range(0, points.Count).ToArray();
             int Find(int i) => parent[i] == i ? i : parent[i] = Find(parent[i]);
@@ -342,32 +383,8 @@ public static class Ratsnest
 
             // Pieces that have a pad or a via (a stray track end alone needs no airwire).
             var pieces = Enumerable.Range(0, points.Count).GroupBy(Find).Select(g => g.ToList()).ToList();
-            if (pieces.Count < 2)
-                continue;
-            // Prim: join the nearest piece to what is joined, until all are.
-            var joined = new List<int>(pieces[0]);
-            var left = pieces.Skip(1).ToList();
-            while (left.Count > 0)
-            {
-                var best = (Piece: -1, A: 0, B: 0, D: double.MaxValue);
-                for (var p = 0; p < left.Count; p++)
-                {
-                    foreach (var a in joined)
-                    {
-                        foreach (var b in left[p])
-                        {
-                            var d = points[a].At.DistanceTo(points[b].At);
-                            if (d < best.D)
-                                best = (p, a, b, d);
-                        }
-                    }
-                }
-                airwires.Add(new Airwire(signal.Name, points[best.A].At, points[best.B].At));
-                joined.AddRange(left[best.Piece]);
-                left.RemoveAt(best.Piece);
-            }
+            return (points, pieces);
         }
-        return airwires;
     }
 }
 

@@ -193,6 +193,10 @@ public sealed partial class BoardEditor
             case "OPEN":
                 WindowCommand?.Invoke("OPEN " + string.Join(' ', args));
                 return "";
+            // AUTO alone opens the autorouter's settings; AUTO * routes every signal, AUTO GND SDA those signals.
+            case "AUTO":
+                WindowCommand?.Invoke("AUTO " + string.Join(' ', args));
+                return "";
             case "UNDO":
                 Undo();
                 return "";
@@ -278,7 +282,7 @@ public sealed partial class BoardEditor
 
     private static readonly string[] Verbs =
     [
-        "ARC", "ASSIGN", "CAM", "CHANGE", "CIRCLE", "DELETE", "DIMENSION", "DISPLAY", "DRC", "ERRORS", "GRID", "GROUP", "HOLE", "INFO", "LAYER",
+        "ARC", "ASSIGN", "AUTO", "CAM", "CHANGE", "CIRCLE", "DELETE", "DIMENSION", "DISPLAY", "DRC", "ERRORS", "GRID", "GROUP", "HOLE", "INFO", "LAYER",
         "LINE", "LOCK", "MARK", "MEANDER", "MENU", "MIRROR", "MITER", "MOVE", "NAME", "OPEN", "OPTIMIZE", "POLYGON", "RATSNEST", "RECT", "REDO", "RIPUP", "ROTATE", "ROUTE",
         "RUN", "SAVE", "SCRIPT", "SET", "SHOW", "SIGNAL", "SMASH", "SPLIT", "TEXT", "UNDO", "VALUE", "VIA", "WINDOW", "WIRE", "WRITE",
     ];

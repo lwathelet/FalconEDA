@@ -491,6 +491,8 @@ public sealed class BoardWindow : Window
             new Separator(),
             ToolItem("Wire"), ToolItem("Polygon"), ToolItem("Rect"), ToolItem("Circle"), ToolItem("Text"), ToolItem("Hole"), ToolItem("Dimension")));
         menu.Items.Add(Top("_Tools",
+            Item("_Autorouter...", async () => await AutorouteAsync("")),
+            new Separator(),
             Item("_Pour polygons (RATSNEST)", Pour),
             Item("_Remove the pour", Unpour),
             new Separator(),
@@ -732,6 +734,9 @@ public sealed class BoardWindow : Window
                 case "FIT": _canvas.FitAll(); break;
                 case "ZOOMIN": _canvas.ZoomBy(2); break;
                 case "ZOOMOUT": _canvas.ZoomBy(0.5); break;
+                case var auto when auto.StartsWith("AUTO", StringComparison.Ordinal):
+                    _ = AutorouteAsync(auto[4..].Trim());
+                    break;
                 case var open when open.StartsWith("OPEN", StringComparison.Ordinal):
                     _ = OpenLibraryAsync(open[4..].Trim());
                     break;
@@ -1154,6 +1159,82 @@ public sealed class BoardWindow : Window
         }
         Draw(fit: false);
         _message.Text = "Airwires drawn again; polygons not poured (RATSNEST pours polygons is off in Options, Settings).";
+    }
+
+    // The settings the autorouter last ran with, for the next time in this session.
+    private static AutorouteOptions? _autoroute;
+
+    /// <summary>AUTO: the settings (when no signals are named), then the routing, undone as one step.</summary>
+    private async System.Threading.Tasks.Task AutorouteAsync(string names)
+    {
+        var board = _document.Board;
+        // The first time: the layers and directions the board's own autorouter settings give (Eagle's PrefDir).
+        _autoroute ??= SavedAutorouteLayers() is { Count: > 0 } saved ? new AutorouteOptions { Layers = saved } : null;
+        AutorouteOptions? options;
+        if (names.Length == 0)
+        {
+            options = await new AutorouteDialog(board, _autoroute).ShowDialog<AutorouteOptions?>(this);
+            if (options is null)
+                return;
+        }
+        else
+        {
+            var wanted = names == "*" ? null : names.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var unknown = wanted?.Where(n => !board.Signals.Any(s => s.Name.Equals(n, StringComparison.OrdinalIgnoreCase))).ToList() ?? [];
+            if (unknown.Count > 0)
+            {
+                _message.Text = $"AUTO: there is no signal {string.Join(", ", unknown)}.";
+                return;
+            }
+            var last = _autoroute ?? new AutorouteOptions();
+            options = new AutorouteOptions
+            {
+                Layers = last.Layers, Grid = last.Grid, ViaCost = last.ViaCost, TimeLimit = last.TimeLimit,
+                NarrowIntoPads = last.NarrowIntoPads, Signals = wanted,
+            };
+        }
+        _autoroute = options;
+
+        var (plan, error) = await AutorouteProgress.RunAsync(this, board, options);
+        if (plan is null)
+        {
+            _message.Text = $"The autorouter stopped: {error}";
+            return;
+        }
+        if (plan.Additions.Count > 0)
+            _editor.Edit(plan.Apply);
+        Draw(fit: false);
+        var result = plan.Result;
+        _message.Text = result.Connections == 0
+            ? "Nothing to route: every connection is routed already."
+            : $"Autorouter: {result}." + (result.Unrouted.Count > 0 ? $" Not routed: {string.Join(", ", result.Unrouted)}." : "");
+    }
+
+    // The board's <autorouter> pass "Default": PrefDir.n is 0 (off), a (any), - (horizontal), | (vertical), / or \.
+    private Dictionary<int, RouteDirection>? SavedAutorouteLayers()
+    {
+        var pass = _document.Document.Root?.Element("drawing")?.Element("board")?.Element("autorouter")?.Elements("pass")
+            .FirstOrDefault(p => (string?)p.Attribute("name") == "Default");
+        if (pass is null)
+            return null;
+        var copper = CopperGeometry.CopperLayers(_document.Board);
+        var layers = new Dictionary<int, RouteDirection>();
+        foreach (var param in pass.Elements("param"))
+        {
+            var name = (string?)param.Attribute("name") ?? "";
+            if (!name.StartsWith("PrefDir.", StringComparison.Ordinal) || !int.TryParse(name[8..], out var layer) || !copper.Contains(layer))
+                continue;
+            var direction = ((string?)param.Attribute("value") ?? "0") switch
+            {
+                "0" => RouteDirection.Off,
+                "-" => RouteDirection.Horizontal,
+                "|" => RouteDirection.Vertical,
+                _ => RouteDirection.Any,
+            };
+            if (direction != RouteDirection.Off)
+                layers[layer] = direction;
+        }
+        return layers;
     }
 
     private void Unpour()
